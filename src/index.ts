@@ -103,7 +103,7 @@ import { registerUpgrade } from "./commands/upgrade.js";
 import { registerVolume } from "./commands/volume.js";
 import { registerWhoami } from "./commands/whoami.js";
 import { registerSupport } from "./commands/support.js";
-import { printSupportInbox, wantsSupportHint, SUPPORT_HINT } from "./lib/support.js";
+import { printSupportInbox, wantsSupportHint, regionAccessHint, SUPPORT_HINT } from "./lib/support.js";
 import { registerWorkspace } from "./commands/workspace.js";
 
 const program = new Command();
@@ -488,6 +488,8 @@ async function main() {
         ? `${baseMsg}\n  \`lizard sandbox list --all\` shows them; \`lizard sandbox pause <id>\` or \`lizard sandbox rm <id>\` frees one.`
       : limitCode === "TRIAL_SANDBOX_LIFETIME"
         ? `${baseMsg}\n  Use \`--timeout 3600000\` (1 hour) or less; trial sandboxes are deleted 1 hour after they are created at the latest.${typeof (err as any).body?.latestExpiresAt === "string" ? ` This one can live until ${(err as any).body.latestExpiresAt}.` : ""}`
+      : limitCode === "region_unavailable"
+        ? `${baseMsg}\n  ${regionAccessHint((err as APIError).body)}`
       : limitCode === "WORKSPACE_USAGE_LIMIT"
         ? `${baseMsg}\n  \`lizard workspace limits <workspace>\` shows use against the limits; \`lizard metrics\` shows each service. Free CPU/memory by stopping or scaling down a service, SSD by deleting data or a volume; the workspace owner can raise them.`
       : causeDetail && !baseMsg.includes(causeDetail)
@@ -513,7 +515,8 @@ async function main() {
 
     const exitCode = isAuth ? 2 : isNotFound ? 3 : isTimeout ? 4 : 1;
     // One optional line pointing at `lizard support open` (lib/support.ts says when not).
-    const showSupportHint = wantsSupportHint({ status, code, exitCode });
+    // A closed region already says how to open a ticket, so the generic line would only repeat it.
+    const showSupportHint = code !== "region_unavailable" && wantsSupportHint({ status, code, exitCode });
 
     if (isJSONMode()) {
       // Through writeAndExit, not console.log + exit: `body` carries the raw

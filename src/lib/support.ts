@@ -116,3 +116,14 @@ export async function printSupportInbox(fetchUnread: () => Promise<{ tickets: Un
     if (out.length) process.stderr.write("\n" + out.join("\n") + "\n");
   } catch { /* the inbox must never break a command */ }
 }
+
+/**
+ * Added to a `region_unavailable` refusal (a region closed to new sandboxes): opening it for one
+ * account is done by hand, on request, so say how to ask instead of a generic "try another region".
+ */
+export function regionAccessHint(body: unknown): string {
+  const region = typeof (body as { region?: unknown } | null)?.region === "string" ? (body as { region: string }).region : "";
+  const where = region ? `region ${region}` : "this region";
+  const ask = region ? `Please enable sandboxes in ${region} for my account` : "Please enable this region for my sandboxes";
+  return `To have ${where} enabled for your account, ask us directly:\n    lizard support open "${ask}"`;
+}

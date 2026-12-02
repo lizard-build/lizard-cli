@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { wantsSupportHint, printSupportInbox, recordFailedCall, ticketContext } from "../../src/lib/support.js";
+import { wantsSupportHint, printSupportInbox, recordFailedCall, ticketContext, regionAccessHint } from "../../src/lib/support.js";
 
 let home: string;
 beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), "lz-support-")); process.env.LIZARD_HOME = home; });
@@ -60,5 +60,16 @@ describe("ticket context", () => {
       process.argv = ["node", "lizard", "support", "open", "x"];
       expect(wantsSupportHint({ status: 500 })).toBe(false);
     } finally { process.argv = argv; delete process.env.AGENT_SUPPORT; }
+  });
+});
+
+describe("regionAccessHint", () => {
+  it("names the closed region and the ticket command", () => {
+    const h = regionAccessHint({ error: "New sandboxes are not available in EU.", code: "region_unavailable", region: "eu-west-lim-a", availableRegions: ["us-east-1"] });
+    expect(h).toContain("region eu-west-lim-a");
+    expect(h).toContain('lizard support open "Please enable sandboxes in eu-west-lim-a for my account"');
+  });
+  it("still says how to ask when the body has no region", () => {
+    expect(regionAccessHint(null)).toContain("lizard support open");
   });
 });
