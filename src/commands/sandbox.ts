@@ -742,18 +742,20 @@ Examples:
     // older scripts still run, and are not sent: the platform's default applies.
     .addOption(new Option("--full").hideHelp())
     .addOption(new Option("--fast").hideHelp())
+    .option("--account-wide", "Let it be restored in any project of any workspace you own (same region). Default: only in its own project")
     .description("Save a running sandbox's files")
     .action(async (id: string, opts) => {
       if (opts.scope && opts.scope !== "project") warn(`--scope ${opts.scope} has no effect: a snapshot now restores only in its own project.`);
       if (opts.full) warn("--full has no effect: snapshots keep files only.");
       // No pool size: Firecracker and gVisor snapshots keep no warm copies, and a runc pod
       // (the fallback when a Firecracker create fails) gets the server's default.
-      const taken = await api.post<SnapshotRecord & { withMemory?: boolean; fastSnapshotUnavailable?: string }>(`/api/sandboxes/${id}/snapshot`, { name: opts.name });
+      const taken = await api.post<SnapshotRecord & { withMemory?: boolean; fastSnapshotUnavailable?: string }>(`/api/sandboxes/${id}/snapshot`, { name: opts.name, ...(opts.accountWide ? { accountWide: true } : {}) });
       let snapshot: SnapshotRecord = taken;
       if (opts.wait) snapshot = await waitForSnapshot(taken.id);
       if (isJSONMode()) printJSON({ ...snapshot, ...(taken.withMemory !== undefined ? { withMemory: taken.withMemory } : {}) });
       else {
         success(`Snapshot ${chalk.bold(snapshot.id)}: ${snapshot.status}`);
+        if (snapshot.accountWide ?? taken.accountWide) info("Account-wide: restorable in any project of any workspace you own, in this region.");
         if (taken.withMemory === false) info("Sandboxes started from it boot fresh with these files.");
       }
     });
@@ -789,7 +791,7 @@ Examples:
   sb.command("restore")
     .argument("<snapshot-id>", "Saved snapshot ID")
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
-    .option("-p, --project <id>", "Project to start it in (name, slug, or ID); a snapshot restores only in its own project, the default")
+    .option("-p, --project <id>", "Project to start it in (name, slug, or ID). Default: the snapshot's own project; for an account-wide snapshot, the linked project if there is one")
     .option("--volume <name-or-id>", "Mount this volume at /workspace (Firecracker snapshot of a sandbox that had no volume; same region)")
     .description("Start a new sandbox from a private snapshot")
     .action(async (snapshotId: string, opts) => {
@@ -798,8 +800,11 @@ Examples:
         opts.project ? resolveProjectId(opts.project) : Promise.resolve(undefined),
       ]);
       const volume = opts.volume ? ((/^fcv-/.test(opts.volume) || looksLikeId(opts.volume)) ? { volumeId: opts.volume } : { volumeName: opts.volume }) : {};
+      // An account-wide snapshot restores in any project of its owner's workspaces, so the
+      // linked project is where it goes; any other snapshot restores only in its own project.
       // A volume picks its own project when none is named; a name needs one to be found in.
-      const project = projectId ?? (volume.volumeId ? undefined : snapshot.projectId);
+      const linked = snapshot.accountWide ? getProjectLink()?.projectId : undefined;
+      const project = projectId ?? linked ?? (volume.volumeId ? undefined : snapshot.projectId);
       const sandbox = await api.post<SandboxRecord>("/api/sandboxes", { snapshotId, projectId: project, region: snapshot.region, timeoutMs: opts.timeout, ...volume });
       if (isJSONMode()) printJSON(sandbox);
       else success(`Sandbox ${chalk.bold(sandbox.id)} created from ${snapshot.name}`);
@@ -874,6 +879,20 @@ Examples:
       else info(message);
     });
 
+  sb.command("snapshot-update")
+    .argument("<snapshot-id>", "Saved snapshot ID")
+    .option("--account-wide", "Make it restorable in any project of any workspace you own (same region)")
+    .option("--project-only", "Make it restorable only in its own project again")
+    .description("Change where a snapshot can be restored")
+    .action(async (id: string, opts) => {
+      if (opts.accountWide && opts.projectOnly) throw new Error("Pass either --account-wide or --project-only, not both.");
+      if (!opts.accountWide && !opts.projectOnly) throw new Error("Nothing to change: pass --account-wide or --project-only.");
+      const snapshot = await api.patch<SnapshotRecord>(`/api/sandbox-snapshots/${id}`, { accountWide: !!opts.accountWide });
+      if (isJSONMode()) printJSON(snapshot);
+      else if (snapshot.accountWide ?? opts.accountWide) success(`Snapshot ${chalk.bold(id)} is account-wide: restorable in any project of any workspace you own, in its region`);
+      else success(`Snapshot ${chalk.bold(id)} restores only in its own project`);
+    });
+
   sb.command("snapshots")
     .description("List persistent sandbox snapshots in the linked (or given) project, or --mine for every snapshot you took")
     .option("-p, --project <id>", "List snapshots for this project instead of the linked one")
@@ -884,12 +903,12 @@ Examples:
         const { projectId, scope } = await resolveProjectScope(opts.project);
         path = withScope(`/api/projects/${projectId}/snapshots`, scope);
       }
-      const snaps = await api.get<Array<{ id: string; template: string; name?: string; region: string; projectId: string; sourceSandboxId?: string; cpus: number; memoryMb: number; createdAt: number }>>(path);
+      const snaps = await api.get<Array<{ id: string; template: string; name?: string; region: string; projectId: string; sourceSandboxId?: string; cpus: number; memoryMb: number; createdAt: number; accountWide?: boolean }>>(path);
       if (isJSONMode()) { printJSON(snaps); return; }
       if (!snaps.length) { console.log("No snapshots."); return; }
       table(
-        ["Snapshot ID", "Name", "Project", "Region", "CPU/Mem", "Created"],
-        snaps.map((s) => [s.id, s.name ?? "", s.projectId, s.region, `${s.cpus} vCPU / ${s.memoryMb} MB`, timeAgo(s.createdAt as any)]),
+        ["Snapshot ID", "Name", "Project", "Restores in", "Region", "CPU/Mem", "Created"],
+        snaps.map((s) => [s.id, s.name ?? "", s.projectId, s.accountWide ? "account-wide" : "project", s.region, `${s.cpus} vCPU / ${s.memoryMb} MB`, timeAgo(s.createdAt as any)]),
       );
     });
 
@@ -1187,6 +1206,8 @@ export function parseResolution(value: string): { width: number; height: number 
 interface SnapshotRecord {
   id: string; name: string; projectId: string; region: string; status: string;
   poolSize: number; readyCount: number; error?: string; scope?: string;
+  /** Restorable in any project of any workspace with the same owner (same region). */
+  accountWide?: boolean;
 }
 // Old values, still accepted (and ignored) by `snapshot --scope` and `snapshot-scope`.
 const SNAPSHOT_SCOPES = ["user", "workspace", "project"];

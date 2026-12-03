@@ -9,7 +9,7 @@ vi.mock("../../src/lib/api.js", () => {
   class APIError extends Error {
     constructor(public status: number, message: string, public code = "", public body: unknown = null) { super(message); }
   }
-  return { api: { post: vi.fn(), get: vi.fn(), put: vi.fn(), delete: vi.fn() }, APIError };
+  return { api: { post: vi.fn(), get: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }, APIError };
 });
 vi.mock("open", () => ({ default: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("../../src/lib/config.js", () => ({
@@ -265,6 +265,45 @@ describe("private sandbox snapshots", () => {
     const program = new Command().exitOverride().configureOutput({ writeErr: () => {} }); registerSandbox(program);
     await expect(program.parseAsync(['sandbox', 'snapshot-scope', 'snap-test', 'team'], { from: 'user' })).rejects.toThrow(/Scope must be one of/);
     expect(printJSON).not.toHaveBeenCalled();
+  });
+  it("sends accountWide only with --account-wide", async () => {
+    const program = new Command().exitOverride(); registerSandbox(program);
+    await program.parseAsync(['sandbox', 'snapshot', 'sandbox-test', '--name', 'My app', '--account-wide', '--no-wait'], { from: 'user' });
+    expect(api.post).toHaveBeenCalledWith('/api/sandboxes/sandbox-test/snapshot', { name: 'My app', accountWide: true });
+  });
+  it.each([['--account-wide', true], ['--project-only', false]] as const)("snapshot-update %s patches accountWide", async (flag, accountWide) => {
+    vi.mocked(api.patch).mockResolvedValue({ id: 'snap-test', accountWide });
+    const program = new Command().exitOverride(); registerSandbox(program);
+    await program.parseAsync(['sandbox', 'snapshot-update', 'snap-test', flag], { from: 'user' });
+    expect(api.patch).toHaveBeenCalledWith('/api/sandbox-snapshots/snap-test', { accountWide });
+    expect(printJSON).toHaveBeenCalledWith({ id: 'snap-test', accountWide });
+  });
+  it.each([[[]], [['--account-wide', '--project-only']]])("snapshot-update refuses %j before any request", async flags => {
+    const program = new Command().exitOverride(); registerSandbox(program);
+    await expect(program.parseAsync(['sandbox', 'snapshot-update', 'snap-test', ...flags], { from: 'user' })).rejects.toThrow(/--account-wide or --project-only/);
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+  it("restores an account-wide snapshot into the linked project", async () => {
+    vi.mocked(api.get).mockResolvedValue({ id: 'snap-test', name: 'app', projectId: 'project-other', region: 'us-east-1', accountWide: true });
+    vi.mocked(api.post).mockResolvedValue({ id: 'sandbox-new' });
+    const program = new Command().exitOverride(); registerSandbox(program);
+    await program.parseAsync(['sandbox', 'restore', 'snap-test'], { from: 'user' });
+    expect(api.post).toHaveBeenCalledWith('/api/sandboxes', expect.objectContaining({ snapshotId: 'snap-test', projectId: 'project-test' }));
+  });
+  it("restores a project-only snapshot into its own project even from a linked folder", async () => {
+    vi.mocked(api.get).mockResolvedValue({ id: 'snap-test', name: 'app', projectId: 'project-other', region: 'us-east-1', accountWide: false });
+    vi.mocked(api.post).mockResolvedValue({ id: 'sandbox-new' });
+    const program = new Command().exitOverride(); registerSandbox(program);
+    await program.parseAsync(['sandbox', 'restore', 'snap-test'], { from: 'user' });
+    expect(api.post).toHaveBeenCalledWith('/api/sandboxes', expect.objectContaining({ snapshotId: 'snap-test', projectId: 'project-other' }));
+  });
+  it("restores an account-wide snapshot into an explicit --project", async () => {
+    vi.mocked(api.get).mockResolvedValue({ id: 'snap-test', name: 'app', projectId: 'project-other', region: 'us-east-1', accountWide: true });
+    vi.mocked(api.post).mockResolvedValue({ id: 'sandbox-new' });
+    vi.mocked(resolveProjectId).mockResolvedValueOnce('project-chosen');
+    const program = new Command().exitOverride(); registerSandbox(program);
+    await program.parseAsync(['sandbox', 'restore', 'snap-test', '-p', 'chosen'], { from: 'user' });
+    expect(api.post).toHaveBeenCalledWith('/api/sandboxes', expect.objectContaining({ projectId: 'project-chosen' }));
   });
   it("no longer takes --warm", async () => {
     const program = new Command().exitOverride(); registerSandbox(program);
