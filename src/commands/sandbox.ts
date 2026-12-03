@@ -66,6 +66,17 @@ interface SandboxRecord {
   sessionKey?: boolean;
   /** Only when created with --repo. */
   repo?: { fullName: string; path: string | null; status: "cloned" | "cloning" | "failed"; error?: string; readOnly?: boolean; manageUrl?: string };
+  /** Started from a snapshot at another size: the size the snapshot was taken at. */
+  snapshotSize?: string;
+  /** Started from a snapshot that had to keep its own size although another was asked: why. */
+  sizeNotChanged?: string;
+}
+
+/** After a start from a snapshot with --size: say when the sandbox did not get that size. A files-only
+ *  snapshot restores at any size; one saved with memory, or taken before 2026-11-11, keeps its own; an older platform keeps every snapshot's size. */
+function snapshotSizeNote(sandbox: SandboxRecord, asked: string | undefined): void {
+  if (!asked || sandbox.size === asked) return;
+  info(chalk.yellow(`  Started at ${sandbox.size ?? "the snapshot's size"}, not ${asked}: ${sandbox.sizeNotChanged ?? "this region's platform restores a snapshot only at the size it was taken at"}`));
 }
 
 function parseIntOption(v: string): number {
@@ -189,7 +200,7 @@ export function registerSandbox(program: Command) {
     .addOption(new Option("-s, --size <size>", `Machine size (${SIZE_HINT}); default medium, small on the Pro trial (1 Small, 2 Mini and 2 Nano at a time, US regions only; Medium, Large and Big unlock after the first payment). Mini works only with the ${MINI_TEMPLATES} templates, Nano only with ${NANO_TEMPLATES}`).choices(SANDBOX_SIZES))
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
     .option("--region <code>", `Region to create the sandbox in (default ${DEFAULT_REGION}; with --volume or --snapshot, theirs)`)
-    .option("--snapshot <id>", "Create from a private saved snapshot, at the size it was taken at")
+    .option("--snapshot <id>", "Create from a private saved snapshot: at the size it was taken at, or at --size")
     .option("--volume <name-or-id>", "Attach a persistent volume")
     .option("--with-token [key]", "Sign in `lizard` inside the sandbox with a new key limited to the sandbox's project and deleted with it (works with any sign-in; a liz_ key given here is only needed by older platforms)")
     .option("-p, --project <id>", "Project to create the sandbox in (name, slug, or ID). Defaults to the linked project.")
@@ -215,12 +226,6 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
       // Refused before anything is created: the server only finds out once the sandbox runs.
       if (scheduleBody?.prompt && !opts.snapshot && ["base", "interpreter"].includes(opts.template)) {
         throw new Error(`--prompt needs a sandbox with a coding agent, and the '${opts.template}' template has none. Add -t claude (or codex, opencode, pi, prime), or schedule a --command instead.`);
-      }
-      // A snapshot restores at its source's size (a Firecracker VM's memory is part of it; a
-      // pod snapshot goes back onto the machine it was captured on), so the server ignores a
-      // size alongside it. Say so rather than quietly creating something other than asked.
-      if (opts.size && opts.snapshot) {
-        throw new Error("--size can't be combined with --snapshot: a snapshot restores at the size it was taken at.");
       }
 
       // A sandbox must belong to a project — billing is metered per project.
@@ -368,6 +373,7 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
         return;
       }
       success(`Sandbox ${chalk.bold(sandbox.id)} created`);
+      if (opts.snapshot) snapshotSizeNote(sandbox, opts.size);
       if (sandbox.projectDefaulted && sandbox.projectName) {
         info(chalk.dim(`  Project: ${sandbox.projectName} (your default; pass --project for another)`));
       }
@@ -793,6 +799,7 @@ Examples:
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
     .option("-p, --project <id>", "Project to start it in (name, slug, or ID). Default: the snapshot's own project; for an account-wide snapshot, the linked project if there is one")
     .option("--volume <name-or-id>", "Mount this volume at /workspace (Firecracker snapshot of a sandbox that had no volume; same region)")
+    .addOption(new Option("-s, --size <size>", `Machine size to start it at (${SIZE_HINT}). Default: the size it was taken at. A snapshot taken before 2026-11-11, or saved with memory, keeps its own size`).choices(SANDBOX_SIZES))
     .description("Start a new sandbox from a private snapshot")
     .action(async (snapshotId: string, opts) => {
       const [snapshot, projectId] = await Promise.all([
@@ -805,9 +812,12 @@ Examples:
       // A volume picks its own project when none is named; a name needs one to be found in.
       const linked = snapshot.accountWide ? getProjectLink()?.projectId : undefined;
       const project = projectId ?? linked ?? (volume.volumeId ? undefined : snapshot.projectId);
-      const sandbox = await api.post<SandboxRecord>("/api/sandboxes", { snapshotId, projectId: project, region: snapshot.region, timeoutMs: opts.timeout, ...volume });
+      const sandbox = await api.post<SandboxRecord>("/api/sandboxes", { snapshotId, projectId: project, region: snapshot.region, timeoutMs: opts.timeout, ...(opts.size ? { size: opts.size } : {}), ...volume });
       if (isJSONMode()) printJSON(sandbox);
-      else success(`Sandbox ${chalk.bold(sandbox.id)} created from ${snapshot.name}`);
+      else {
+        success(`Sandbox ${chalk.bold(sandbox.id)} created from ${snapshot.name}${sandbox.size ? ` (${sandbox.size}, ${sandbox.cpus} vCPU / ${sandbox.memoryMb} MB)` : ""}`);
+        snapshotSizeNote(sandbox, opts.size);
+      }
     });
 
   sb.command("fork")
