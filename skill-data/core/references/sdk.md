@@ -169,7 +169,7 @@ Names are unique within a project: `getOrCreate` returns the existing volume, `c
 | Pause (files only, ~1 s at any RAM, processes end; resume boots fresh) and resume | `pause()`, `resume()`, `waitForStatus(s)` | `pause()`, `resume()`, `wait_for_status(s)` |
 | Snapshot (about 2 s, the source keeps running) | `snapshot(name)` | `snapshot(name)` |
 | Start a sandbox from a snapshot (about 0.4 s) | `Sandbox.restore(id)` | `Sandbox.restore(id)` |
-| Live copies of a running sandbox (each counts toward the running limit) | `fork({ count })` | `fork(count=...)` |
+| Copies of a running sandbox's files, each booting fresh with no memory or running processes (each counts toward the running limit) | `fork({ count })` | `fork(count=...)` |
 
 A snapshot restores only in its own project and region. The user who took it and the members of its project can restore it. Restoring it into any other project throws `AuthenticationError` with `code` `SNAPSHOT_SCOPE`. To start many sandboxes that each keep their own files from one snapshot, take it without a volume and pass `volumeId` to each `restore`. A sandbox with a volume cannot be forked. `fork()` returns one entry per copy, with `sandbox` or `error` (for example the account's sandbox limit). Delete snapshots with `Sandbox.deleteSnapshot(id)`; sandboxes already restored keep running.
 

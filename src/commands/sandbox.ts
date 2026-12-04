@@ -824,11 +824,12 @@ Examples:
     .argument("<id>", "Running sandbox ID")
     .option("-n, --count <n>", `Copies to start (1-${MAX_FORK_COUNT})`, parseForkCount, 1)
     .option("--timeout <ms>", "Lifetime of each copy in milliseconds; default: the source's (Pro trial: at most 1 hour)", parseForkTimeout)
-    .description("Start live copies of a running sandbox: memory, processes and files")
+    .description("Copy a running sandbox's files into new sandboxes: each copy boots fresh (no memory or running processes); the source keeps running")
     .action(async (id: string, opts) => {
-      // The platform pauses the source for a moment, captures it and boots every copy from that
-      // one capture. Each copy is a sandbox start and counts toward the account's limits, so a
-      // partial result is normal near a limit: one entry per copy, `sandbox` or `error`.
+      // The platform freezes the source for a moment, captures its files and boots every copy fresh
+      // from that one capture (no memory or running processes); the source keeps running. Each copy
+      // is a sandbox start and counts toward the account's limits, so a partial result is normal
+      // near a limit: one entry per copy, `sandbox` or `error`.
       const spinner = isJSONMode() ? null : ora(`Forking ${id}...`).start();
       let results: ForkResult[];
       try {
