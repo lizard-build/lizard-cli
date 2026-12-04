@@ -103,6 +103,7 @@ import { registerUpgrade } from "./commands/upgrade.js";
 import { registerVolume } from "./commands/volume.js";
 import { registerWhoami } from "./commands/whoami.js";
 import { registerSupport } from "./commands/support.js";
+import { registerTools } from "./commands/tools.js";
 import { printSupportInbox, wantsSupportHint, regionAccessHint, SUPPORT_HINT } from "./lib/support.js";
 import { registerWorkspace } from "./commands/workspace.js";
 
@@ -200,6 +201,7 @@ registerSecrets(program);
 registerService(program);
 registerSkill(program);
 registerSupport(program);
+registerTools(program);
 registerSSH(program);
 registerStatus(program);
 registerUnlink(program);
