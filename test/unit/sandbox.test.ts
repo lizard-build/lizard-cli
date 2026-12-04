@@ -410,6 +410,8 @@ describe("after sandbox create", () => {
     expect(line.length + 2).toBeLessThanOrEqual(80);
     expect(lifetimeLine("2026-10-12T14:00:00Z", now)).toMatch(/^Lifetime: 2 h, then/);
     expect(lifetimeLine(null, now)).toBe("Lifetime: no limit. It runs until you delete it.");
+    expect(lifetimeLine("2026-10-12T14:00:00Z", now, "pause")).toMatch(/^Lifetime: 2 h, then it is paused, files kept/);
+    expect(lifetimeLine("2026-10-12T14:00:00Z", now, "delete")).toMatch(/then it is deleted with its files/);
   });
 
   it("lists what to do next with the id filled in, within 80 columns", () => {

@@ -38,6 +38,7 @@ Options for `create()` (TypeScript / Python):
 |---|---|
 | `size` | `mini` (1 vCPU / 2 GB, $0.0081/h; `base`, `claude`, `codex` and `interpreter` templates only; SDK 1.0.12 or later), `small` (2 vCPU / 4 GB, $0.0162/h), `medium` (4 vCPU / 8 GB, $0.0324/h, default), `large` (8 vCPU / 16 GB, $0.0648/h), `big` (16 vCPU / 32 GB, $0.1296/h; `base`, `claude`, `codex`, `interpreter`, `desktop` templates; paid accounts) |
 | `timeoutMs` / `timeout_ms` | Lifetime; default 300,000 ms (5 minutes); `0` means no deadline (the sandbox runs until it is paused or deleted). Pro trial: at most 3,600,000 (1 hour), `0` gets 1 hour, longer is 403 `TRIAL_SANDBOX_LIFETIME` |
+| `onTimeout` / `on_timeout` | What the end of the lifetime does: `"delete"` (default) or `"pause"` (paused files only, like `pause()`; a resume runs with no lifetime until `setTimeout` sets one). Firecracker sandboxes only (400 `ON_TIMEOUT_PAUSE_UNSUPPORTED`); not on the Pro trial (403 `TRIAL_ON_TIMEOUT_PAUSE`) |
 | `envs` | Environment variables for every command in the sandbox (up to 256) |
 | `metadata` | Your own string labels, returned by `getInfo()` / `get_info()` (up to 64) |
 | `region` | Region ID; omit to use the platform default |
@@ -163,7 +164,7 @@ Names are unique within a project: `getOrCreate` returns the existing volume, `c
 |---|---|---|
 | Reconnect by ID | `Sandbox.connect(id)` | `Sandbox.connect(id)` |
 | Status | `sandbox.getInfo()` | `sandbox.get_info()` |
-| New lifetime from now (1000–2147483647 ms) | `sandbox.setTimeout(ms)` | `sandbox.set_timeout(ms)` |
+| New lifetime from now (1000–2147483647 ms); optionally change what its end does | `sandbox.setTimeout(ms, { onTimeout: "pause" })` | `sandbox.set_timeout(ms, on_timeout="pause")` |
 | List a project's sandboxes | `Sandbox.list({ projectId })` | `Sandbox.list(project_id=...)` |
 | Kill | `sandbox.kill()` | `sandbox.kill()` |
 | Pause (files only, ~1 s at any RAM, processes end; resume boots fresh) and resume | `pause()`, `resume()`, `waitForStatus(s)` | `pause()`, `resume()`, `wait_for_status(s)` |

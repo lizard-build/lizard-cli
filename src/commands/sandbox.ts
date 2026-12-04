@@ -58,6 +58,8 @@ interface SandboxRecord {
   startedAt: number | string;
   endAt?: number | string;
   expiresAt?: number | string;
+  /** What the end of the lifetime does: "delete" or "pause" (--on-timeout). Absent from older platforms. */
+  onTimeout?: "delete" | "pause";
   projectId?: string | null;
   /** Set by the platform when nothing named a project and it used the account's default. */
   projectName?: string;
@@ -127,13 +129,14 @@ function parseTimeoutOption(value: string): number {
  * When the sandbox goes away. The platform deletes it, files and all, once its
  * lifetime runs out, and the default is five minutes, so say it up front.
  */
-export function lifetimeLine(expiresAt: number | string | null | undefined, now = Date.now()): string {
+export function lifetimeLine(expiresAt: number | string | null | undefined, now = Date.now(), onTimeout?: string | null): string {
   if (expiresAt == null) return "Lifetime: no limit. It runs until you delete it.";
   const at = new Date(expiresAt);
   if (Number.isNaN(at.getTime())) return "Lifetime: no limit. It runs until you delete it.";
   const minutes = Math.max(0, Math.round((at.getTime() - now) / 60_000));
   const left = minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 6) / 10} h`;
   const clock = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (onTimeout === "pause") return `Lifetime: ${left}, then it is paused, files kept (at ${clock})`;
   return `Lifetime: ${left}, then it is deleted with its files (at ${clock})`;
 }
 
@@ -199,6 +202,7 @@ export function registerSandbox(program: Command) {
     .option("-t, --template <name>", `Template (${TEMPLATE_HINT}; server validates)`, "base")
     .addOption(new Option("-s, --size <size>", `Machine size (${SIZE_HINT}); default medium, small on the Pro trial (1 Small, 2 Mini and 2 Nano at a time, US regions only; Medium, Large and Big unlock after the first payment). Mini works only with the ${MINI_TEMPLATES} templates, Nano only with ${NANO_TEMPLATES}`).choices(SANDBOX_SIZES))
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
+    .addOption(new Option("--on-timeout <action>", "What the end of the lifetime does: delete (default) or pause (files kept, resume later; not on the Pro trial)").choices(["delete", "pause"]))
     .option("--region <code>", `Region to create the sandbox in (default ${DEFAULT_REGION}; with --volume or --snapshot, theirs)`)
     .option("--snapshot <id>", "Create from a private saved snapshot: at the size it was taken at, or at --size")
     .option("--volume <name-or-id>", "Attach a persistent volume")
@@ -292,6 +296,7 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
           size: opts.size,
           snapshotId: opts.snapshot,
           timeoutMs: opts.timeout,
+          ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}),
           region: opts.region || (defaultRegion ? DEFAULT_REGION : undefined),
           volumeId,
           volumeName,
@@ -382,7 +387,7 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
       info(chalk.dim(sandbox.size
         ? `  Size: ${sandbox.size} (${machine})${sandbox.pricePerHour != null ? `, $${sandbox.pricePerHour}/h` : ""}`
         : `  Machine: ${machine}`));
-      info(chalk.dim(`  ${lifetimeLine(sandbox.expiresAt ?? sandbox.endAt)}`));
+      info(chalk.dim(`  ${lifetimeLine(sandbox.expiresAt ?? sandbox.endAt, Date.now(), sandbox.onTimeout)}`));
       if (sandbox.internetAccess === false) {
         info(chalk.dim(sandbox.allowedHosts?.length ? `  Internet: only ${sandbox.allowedHosts.join(", ")}` : "  Internet: off"));
       }
@@ -449,11 +454,12 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
   sb.command("timeout")
     .argument("<id>", "Sandbox ID")
     .argument("<ms>", "New lifetime in milliseconds (minimum 1000; on the Pro trial a sandbox cannot outlive 1 hour from its creation)", parseTimeoutOption)
+    .addOption(new Option("--on-timeout <action>", "What the end of the lifetime does from now on: delete or pause (default: keep what the sandbox has)").choices(["delete", "pause"]))
     .description("Update a sandbox's lifetime")
-    .action(async (id: string, ms: number) => {
-      const updated = await api.post<SandboxRecord>(`/api/sandboxes/${id}/timeout`, { timeoutMs: ms });
+    .action(async (id: string, ms: number, opts: { onTimeout?: "delete" | "pause" }) => {
+      const updated = await api.post<SandboxRecord>(`/api/sandboxes/${id}/timeout`, { timeoutMs: ms, ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}) });
       if (isJSONMode()) printJSON(updated);
-      else success(`Sandbox ${chalk.bold(id)} timeout set to ${ms}ms`);
+      else success(`Sandbox ${chalk.bold(id)} timeout set to ${ms}ms${updated?.onTimeout === "pause" ? ", then it is paused" : ""}`);
     });
 
   sb.command("proxy")
@@ -797,6 +803,7 @@ Examples:
   sb.command("restore")
     .argument("<snapshot-id>", "Saved snapshot ID")
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
+    .addOption(new Option("--on-timeout <action>", "What the end of the lifetime does: delete (default) or pause (files kept, resume later; not on the Pro trial)").choices(["delete", "pause"]))
     .option("-p, --project <id>", "Project to start it in (name, slug, or ID). Default: the snapshot's own project; for an account-wide snapshot, the linked project if there is one")
     .option("--volume <name-or-id>", "Mount this volume at /workspace (Firecracker snapshot of a sandbox that had no volume; same region)")
     .addOption(new Option("-s, --size <size>", `Machine size to start it at (${SIZE_HINT}). Default: the size it was taken at. A snapshot taken before 2026-11-11, or saved with memory, keeps its own size`).choices(SANDBOX_SIZES))
@@ -812,7 +819,7 @@ Examples:
       // A volume picks its own project when none is named; a name needs one to be found in.
       const linked = snapshot.accountWide ? getProjectLink()?.projectId : undefined;
       const project = projectId ?? linked ?? (volume.volumeId ? undefined : snapshot.projectId);
-      const sandbox = await api.post<SandboxRecord>("/api/sandboxes", { snapshotId, projectId: project, region: snapshot.region, timeoutMs: opts.timeout, ...(opts.size ? { size: opts.size } : {}), ...volume });
+      const sandbox = await api.post<SandboxRecord>("/api/sandboxes", { snapshotId, projectId: project, region: snapshot.region, timeoutMs: opts.timeout, ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}), ...(opts.size ? { size: opts.size } : {}), ...volume });
       if (isJSONMode()) printJSON(sandbox);
       else {
         success(`Sandbox ${chalk.bold(sandbox.id)} created from ${snapshot.name}${sandbox.size ? ` (${sandbox.size}, ${sandbox.cpus} vCPU / ${sandbox.memoryMb} MB)` : ""}`);
