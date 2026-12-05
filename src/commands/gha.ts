@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { api, APIError, getRequestToken } from "../lib/api.js";
 import { fail, isJSONMode, printJSON, table, timeAgo, warn } from "../lib/format.js";
+import { getProjectLink, resolveProjectId } from "../lib/config.js";
 
 /**
  * `lizard gha`: run a repository's GitHub Actions jobs on Lizard runners.
@@ -27,6 +28,10 @@ interface Status {
   repo: string;
   lizardAccount: string | null;
   installationId: number | null;
+  /** The Lizard project this repository's runner jobs are billed to (absent on older servers;
+   *  null until the organization is connected to this account). linked: chosen with
+   *  `lizard gha project`, else the account's default project. */
+  billedTo?: { projectId: string; projectName: string; workspaceId: string; workspaceName: string; linked: boolean } | null;
   /** Never paid: `jobs` medium and large runner jobs in all, then small only (jobs/jobsLeft absent on older servers). */
   trial: { maxSize: string; jobs?: Record<string, number>; jobsLeft?: Record<string, number> } | null;
   sizes: Size[];
@@ -251,6 +256,9 @@ function printReport(r: Report) {
   lines.push(chalk.bold(`GitHub Actions on Lizard · ${r.repo}`));
   lines.push("");
   lines.push(`${VERDICT_TEXT[r.verdict]}: ${r.message}`);
+  if (r.billedTo) {
+    lines.push(chalk.dim(`Billed to: ${r.billedTo.projectName} (${r.billedTo.workspaceName})${r.billedTo.linked ? "" : " · default; change with `lizard gha project <project>`"}`));
+  }
   if (r.workflows) {
     const w = r.workflows;
     if (w.toMove.length) {
@@ -341,6 +349,22 @@ function parseJobSizes(values: string[] | undefined): Record<string, string> | u
   return out;
 }
 
+/** Point the repository at a project (null = the account's default): its runner jobs are billed
+ *  there when this account owns the project's workspace. Only once the organization is connected
+ *  to this account. */
+async function setProject(ctx: RepoContext, s: Status, projectId: string | null): Promise<void> {
+  if (!s.installationId || s.billedTo === null || ["NOT_CONNECTED", "CONNECTED_TO_OTHER_ACCOUNT"].includes(s.state)) {
+    fail(`Connect ${ctx.repo}'s organization to your account first: run \`${cmd("lizard gha connect", ctx)}\`.`, 1, "NOT_CONNECTED");
+  }
+  const [owner, name] = ctx.repo.split("/");
+  try {
+    await api.put(`/api/gha/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/project`, { installationId: s.installationId, projectId });
+  } catch (e) {
+    if (e instanceof APIError) fail(`Couldn't set the project: ${e.message}`, 1, "SET_PROJECT_FAILED");
+    throw e;
+  }
+}
+
 export function registerGha(program: Command) {
   const gha = program
     .command("gha")
@@ -354,6 +378,7 @@ How it works:
 
   lizard gha                  where setup stands + the next step
   lizard gha connect          connect the GitHub organization to your Lizard account
+  lizard gha project <name>   bill this repository's runner jobs to that project
   lizard gha migrate          switch runs-on in .github/workflows to Lizard runners
   lizard gha jobs             recent jobs on Lizard runners
 
@@ -368,8 +393,10 @@ lizard-large-ubuntu-2404 (8 vCPU), billed per second. GitHub organizations only.
     .command("connect")
     .description("Connect this repository's GitHub organization to your Lizard account (your account pays for its runners)")
     .option("--repo <owner/name>", "GitHub repository (default: this checkout's GitHub remote)")
-    .action(async (opts: { repo?: string }, c: Command) => {
+    .option("--project <project>", "Bill this repository's runner jobs to this project (name or id; one in a workspace you own)")
+    .action(async (opts: { repo?: string; project?: string }, c: Command) => {
       const ctx = resolveRepo(opts.repo ?? c.parent?.opts().repo);
+      const projectId = opts.project ? await resolveProjectId(opts.project).catch((e) => fail(e.message, 1, "PROJECT_NOT_FOUND")) : null;
       const before = await getStatus(ctx);
       if (before.state === "NOT_CONNECTED" && before.installationId) {
         try {
@@ -379,10 +406,29 @@ lizard-large-ubuntu-2404 (8 vCPU), billed per second. GitHub organizations only.
           // The platform's reason, then where things stand.
           if (!isJSONMode()) console.log(chalk.yellow(`Couldn't connect: ${e.message}`) + "\n");
         }
-        finish(await report(ctx), false);
-        return;
       }
       // Already connected, or something else comes first: say what.
+      const after = await report(ctx);
+      if (projectId) await setProject(ctx, after, projectId);
+      finish(projectId ? await report(ctx) : after, false);
+    });
+
+  gha
+    .command("project")
+    .argument("[project]", "Project name or id (default: the project this directory is linked to)")
+    .description("Choose the Lizard project this repository's runner jobs are billed to (and whose GitHub Actions tab shows its runs)")
+    .option("--repo <owner/name>", "GitHub repository (default: this checkout's GitHub remote)")
+    .option("--default", "Go back to your account's default project")
+    .action(async (project: string | undefined, opts: { repo?: string; default?: boolean }, c: Command) => {
+      const ctx = resolveRepo(opts.repo ?? c.parent?.opts().repo);
+      if (project && opts.default) fail("Pass a project or --default, not both.", 1, "BAD_ARGS");
+      let projectId: string | null = null;
+      if (!opts.default) {
+        if (!project && !getProjectLink()?.projectId) fail("Which project? Run `lizard gha project <name>` (or --default for your account's default project).", 1, "PROJECT_REQUIRED");
+        projectId = await resolveProjectId(project).catch((e) => fail(e.message, 1, "PROJECT_NOT_FOUND"));
+      }
+      const before = await getStatus(ctx);
+      await setProject(ctx, before, projectId);
       finish(await report(ctx), false);
     });
 

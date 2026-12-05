@@ -262,6 +262,7 @@ Run a repository's GitHub Actions jobs on Lizard runners (`lizard-small|medium|l
 ```
 lizard gha --json              # where setup stands + the ONE next step (run inside the repository, or --repo owner/name)
 lizard gha connect --json      # connect the organization to the user's Lizard account (their account pays)
+lizard gha project <project> --json   # bill this repository's runner jobs to that project (one in a workspace the user owns); --default goes back
 lizard gha migrate --dry-run --json   # which jobs would move; then `lizard gha migrate --json` edits .github/workflows
 lizard gha jobs --json         # recent jobs on Lizard runners
 ```
