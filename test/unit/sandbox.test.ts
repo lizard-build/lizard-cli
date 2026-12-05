@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
-import { registerSandbox, lifetimeLine, sandboxNextSteps } from "../../src/commands/sandbox.js";
+import { registerSandbox, lifetimeLine, sandboxNextSteps, parseIdleTimeoutOption, idleTimeoutText } from "../../src/commands/sandbox.js";
 import { api, APIError } from "../../src/lib/api.js";
 import { printJSON, warn } from "../../src/lib/format.js";
 import { getProjectLink, resolveProjectId } from "../../src/lib/config.js";
@@ -501,5 +501,23 @@ describe("sandbox proxy", () => {
     cmd.outputHelp();
     expect(help).toContain("never falls back to a direct connection");
     expect(help).toContain("ipv4.webshare.io");
+  });
+});
+
+describe("--idle-timeout", () => {
+  it("takes durations or milliseconds, 0/off = never, 1 minute to 7 days", () => {
+    expect(parseIdleTimeoutOption("15m")).toBe(900_000);
+    expect(parseIdleTimeoutOption("1h")).toBe(3_600_000);
+    expect(parseIdleTimeoutOption("120000")).toBe(120_000);
+    expect(parseIdleTimeoutOption("off")).toBe(0);
+    expect(parseIdleTimeoutOption("0")).toBe(0);
+    expect(() => parseIdleTimeoutOption("30s")).toThrow(/1 minute to 7 days/);
+    expect(() => parseIdleTimeoutOption("8d")).toThrow(/1 minute to 7 days/);
+    expect(() => parseIdleTimeoutOption("soon")).toThrow();
+  });
+  it("says it in words", () => {
+    expect(idleTimeoutText(300_000)).toBe("5 min");
+    expect(idleTimeoutText(5_400_000)).toBe("1.5 h");
+    expect(idleTimeoutText(3 * 86_400_000)).toBe("3 d");
   });
 });

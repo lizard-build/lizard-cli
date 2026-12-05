@@ -60,6 +60,8 @@ interface SandboxRecord {
   expiresAt?: number | string;
   /** What the end of the lifetime does: "delete" or "pause" (--on-timeout). Absent from older platforms. */
   onTimeout?: "delete" | "pause";
+  /** Paused (files kept) after this long idle (--idle-timeout); null/absent = never. */
+  idleTimeoutMs?: number | null;
   projectId?: string | null;
   /** Set by the platform when nothing named a project and it used the account's default. */
   projectName?: string;
@@ -123,6 +125,26 @@ function parseTimeoutOption(value: string): number {
     throw new Error("Timeout must be milliseconds from 0 to 2147483647, or a duration like 90s, 20m, 2h (0 = never expires)");
   }
   return timeout;
+}
+
+/** An idle timeout: milliseconds, or a duration like 90s, 15m, 1h; 0 or "off" = never. 1 minute to 7 days. */
+export function parseIdleTimeoutOption(value: string): number {
+  const v = value.trim().toLowerCase();
+  if (v === "off" || v === "never" || v === "0") return 0;
+  const d = v.match(/^(\d+)\s*(s|m|h|d)$/);
+  const ms = d ? Number(d[1]) * { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[d[2] as "s"] : Number(v);
+  if ((!d && !/^\d+$/.test(v)) || !Number.isSafeInteger(ms) || ms < 60_000 || ms > 604_800_000) {
+    throw new Error("Idle timeout must be 1 minute to 7 days: milliseconds or a duration like 5m, 15m, 1h (0 or off = never)");
+  }
+  return ms;
+}
+
+/** "5 min", "1.5 h", "2 d" for an idle timeout. */
+export function idleTimeoutText(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${Math.max(1, minutes)} min`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 6) / 10} h`;
+  return `${Math.round(minutes / 144) / 10} d`;
 }
 
 /**
@@ -203,6 +225,7 @@ export function registerSandbox(program: Command) {
     .addOption(new Option("-s, --size <size>", `Machine size (${SIZE_HINT}); default medium, small on the Pro trial (1 Small, 2 Mini and 2 Nano at a time, US regions only; Medium, Large and Big unlock after the first payment). Mini works only with the ${MINI_TEMPLATES} templates, Nano only with ${NANO_TEMPLATES}`).choices(SANDBOX_SIZES))
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
     .addOption(new Option("--on-timeout <action>", "What the end of the lifetime does: delete (default) or pause (files kept, resume later; not on the Pro trial)").choices(["delete", "pause"]))
+    .option("--idle-timeout <duration>", "Pause the sandbox (files kept, running programs stop) once it has been idle this long: 5m, 15m, 1h, ... (1 minute to 7 days). Idle = almost no CPU, almost nothing sent, no commands or file calls. Firecracker sandboxes; not every account has it yet", parseIdleTimeoutOption)
     .option("--region <code>", `Region to create the sandbox in (default ${DEFAULT_REGION}; with --volume or --snapshot, theirs)`)
     .option("--snapshot <id>", "Create from a private saved snapshot: at the size it was taken at, or at --size")
     .option("--volume <name-or-id>", "Attach a persistent volume")
@@ -297,6 +320,7 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
           snapshotId: opts.snapshot,
           timeoutMs: opts.timeout,
           ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}),
+          ...(opts.idleTimeout ? { idleTimeoutMs: opts.idleTimeout } : {}),
           region: opts.region || (defaultRegion ? DEFAULT_REGION : undefined),
           volumeId,
           volumeName,
@@ -388,6 +412,7 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
         ? `  Size: ${sandbox.size} (${machine})${sandbox.pricePerHour != null ? `, $${sandbox.pricePerHour}/h` : ""}`
         : `  Machine: ${machine}`));
       info(chalk.dim(`  ${lifetimeLine(sandbox.expiresAt ?? sandbox.endAt, Date.now(), sandbox.onTimeout)}`));
+      if (sandbox.idleTimeoutMs) info(chalk.dim(`  Idle: paused after ${idleTimeoutText(sandbox.idleTimeoutMs)} with no activity, files kept`));
       if (sandbox.internetAccess === false) {
         info(chalk.dim(sandbox.allowedHosts?.length ? `  Internet: only ${sandbox.allowedHosts.join(", ")}` : "  Internet: off"));
       }
@@ -460,6 +485,25 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
       const updated = await api.post<SandboxRecord>(`/api/sandboxes/${id}/timeout`, { timeoutMs: ms, ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}) });
       if (isJSONMode()) printJSON(updated);
       else success(`Sandbox ${chalk.bold(id)} timeout set to ${ms}ms${updated?.onTimeout === "pause" ? ", then it is paused" : ""}`);
+    });
+
+  sb.command("idle-timeout")
+    .argument("<id>", "Sandbox ID")
+    .argument("<duration>", "Pause it once it has been idle this long: 5m, 15m, 1h, ... (1 minute to 7 days); off = never", parseIdleTimeoutOption)
+    .description("Pause a sandbox automatically after it sits idle (files kept, running programs stop)")
+    .addHelpText("after", `
+Idle means, the whole time: almost no CPU, almost nothing sent over the network, and no
+commands, file calls or other requests on the sandbox through Lizard. A resume starts the
+clock again. Firecracker sandboxes only; not every account has it yet (403 IDLE_PAUSE_UNAVAILABLE).
+
+Examples:
+  lizard sandbox create --idle-timeout 15m
+  lizard sandbox idle-timeout <id> 1h
+  lizard sandbox idle-timeout <id> off`)
+    .action(async (id: string, ms: number) => {
+      const updated = await api.post<SandboxRecord>(`/api/sandboxes/${id}/idle-timeout`, { idleTimeoutMs: ms || null });
+      if (isJSONMode()) printJSON(updated);
+      else success(ms ? `Sandbox ${chalk.bold(id)} is paused after ${idleTimeoutText(ms)} idle` : `Sandbox ${chalk.bold(id)} is no longer paused for being idle`);
     });
 
   sb.command("proxy")
@@ -804,6 +848,7 @@ Examples:
     .argument("<snapshot-id>", "Saved snapshot ID")
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
     .addOption(new Option("--on-timeout <action>", "What the end of the lifetime does: delete (default) or pause (files kept, resume later; not on the Pro trial)").choices(["delete", "pause"]))
+    .option("--idle-timeout <duration>", "Pause the sandbox (files kept, running programs stop) once it has been idle this long: 5m, 15m, 1h, ... (1 minute to 7 days). Idle = almost no CPU, almost nothing sent, no commands or file calls. Firecracker sandboxes; not every account has it yet", parseIdleTimeoutOption)
     .option("-p, --project <id>", "Project to start it in (name, slug, or ID). Default: the snapshot's own project; for an account-wide snapshot, the linked project if there is one")
     .option("--volume <name-or-id>", "Mount this volume at /workspace (Firecracker snapshot of a sandbox that had no volume; same region)")
     .addOption(new Option("-s, --size <size>", `Machine size to start it at (${SIZE_HINT}). Default: the size it was taken at. A snapshot taken before 2026-11-11, or saved with memory, keeps its own size`).choices(SANDBOX_SIZES))
@@ -819,7 +864,7 @@ Examples:
       // A volume picks its own project when none is named; a name needs one to be found in.
       const linked = snapshot.accountWide ? getProjectLink()?.projectId : undefined;
       const project = projectId ?? linked ?? (volume.volumeId ? undefined : snapshot.projectId);
-      const sandbox = await api.post<SandboxRecord>("/api/sandboxes", { snapshotId, projectId: project, region: snapshot.region, timeoutMs: opts.timeout, ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}), ...(opts.size ? { size: opts.size } : {}), ...volume });
+      const sandbox = await api.post<SandboxRecord>("/api/sandboxes", { snapshotId, projectId: project, region: snapshot.region, timeoutMs: opts.timeout, ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}), ...(opts.idleTimeout ? { idleTimeoutMs: opts.idleTimeout } : {}), ...(opts.size ? { size: opts.size } : {}), ...volume });
       if (isJSONMode()) printJSON(sandbox);
       else {
         success(`Sandbox ${chalk.bold(sandbox.id)} created from ${snapshot.name}${sandbox.size ? ` (${sandbox.size}, ${sandbox.cpus} vCPU / ${sandbox.memoryMb} MB)` : ""}`);
