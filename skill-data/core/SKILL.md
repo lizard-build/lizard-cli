@@ -265,6 +265,7 @@ lizard gha connect --json      # connect the organization to the user's Lizard a
 lizard gha project <project> --json   # bill this repository's runner jobs to that project (one in a workspace the user owns); --default goes back
 lizard gha migrate --dry-run --json   # which jobs would move; then `lizard gha migrate --json` edits .github/workflows
 lizard gha jobs --json         # recent jobs on Lizard runners
+lizard gha capacity --json     # per runner size: running, queued, `available` = jobs that would start now, `limitedBy` (for CI routers; --size medium --check exits 1 when none)
 ```
 
 The loop: run `lizard gha --json` and act on `next`, then run it again. Repeat until `next.actor` is `none`.

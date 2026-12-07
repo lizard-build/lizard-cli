@@ -381,9 +381,10 @@ How it works:
   lizard gha project <name>   bill this repository's runner jobs to that project
   lizard gha migrate          switch runs-on in .github/workflows to Lizard runners
   lizard gha jobs             recent jobs on Lizard runners
+  lizard gha capacity         how many more jobs of each size would start right now
 
 Runners: lizard-small-ubuntu-2404 (2 vCPU), lizard-medium-ubuntu-2404 (4 vCPU),
-lizard-large-ubuntu-2404 (8 vCPU), billed per second. GitHub organizations only.`)
+lizard-large-ubuntu-2404 (8 vCPU), lizard-big-ubuntu-2404 (16 vCPU), billed per second. GitHub organizations only.`)
     .action(async (opts: { repo?: string; requireReady?: boolean }) => {
       const ctx = resolveRepo(opts.repo);
       finish(await report(ctx), !!opts.requireReady);
@@ -540,4 +541,69 @@ lizard-large-ubuntu-2404 (8 vCPU), billed per second. GitHub organizations only.
       const failedVm = mine.find((j) => j.vmError);
       if (failedVm) console.log("\n" + chalk.yellow(`A runner failed to start for ${failedVm.job}: ${failedVm.vmError}`));
     });
+
+  gha
+    .command("capacity")
+    .description("What one more runner job of each size would get if dispatched now (for CI routers choosing between runners)")
+    .option("--size <size>", "Only this size (small, medium, large, big) or its runs-on label")
+    .option("--check", "Exit 1 when no job of --size would start now (for scripts)")
+    .addHelpText("after", `
+For a CI router that picks a job's runs-on label before GitHub dispatches it:
+  lizard gha capacity --size medium --check && echo lizard-medium-ubuntu-2404 || echo other-runner
+
+\`available\` is how many jobs of that size would start at once if sent now (an estimate, not a
+reservation). Works with an API key with no scopes (LIZARD_TOKEN=liz_...).
+Same data: GET https://lizard.build/api/gha/capacity`)
+    .action(async (opts: { size?: string; check?: boolean }) => {
+      if (opts.check && !opts.size) fail("--check needs --size.", 1, "BAD_ARGS");
+      let cap: Capacity;
+      try {
+        cap = await api.get<Capacity>("/api/gha/capacity");
+      } catch (e) {
+        if (e instanceof APIError && e.status === 403) {
+          fail("This API key is limited to a project or workspace, and runner capacity is account-wide. Use a key with no scopes, or `lizard login`.", 2, "SCOPED_KEY_NOT_ALLOWED");
+        }
+        throw e;
+      }
+      const sizes = opts.size ? cap.sizes.filter((s) => s.size === opts.size || s.label === opts.size) : cap.sizes;
+      if (opts.size && !sizes.length) fail(`Unknown size "${opts.size}": use ${cap.sizes.map((s) => s.size).join(", ")}.`, 1, "BAD_SIZE");
+      const ok = sizes.some((s) => s.available > 0);
+      if (isJSONMode()) {
+        printJSON(opts.size ? { ...sizes[0], at: cap.at, enabled: cap.enabled } : cap);
+      } else {
+        if (!cap.enabled) console.log(chalk.yellow("GitHub Actions runners are not on for this account yet. Run `lizard gha` in a repository to set them up.") + "\n");
+        const a = cap.account;
+        table(
+          ["label", "running", "queued", "oldest wait", "can start now", "limited by"],
+          sizes.map((s) => [
+            s.label, String(s.active), String(s.queued),
+            s.oldestQueueWaitSeconds == null ? "" : `${s.oldestQueueWaitSeconds}s`,
+            s.available > 0 ? chalk.green(String(s.available)) : chalk.red("0"),
+            s.limitedBy ? limitText(s.limitedBy) : "",
+          ]),
+        );
+        console.log("");
+        console.log(chalk.dim(`Account: ${a.jobsActive}/${a.jobsLimit} jobs, ${a.vcpuActive}/${a.vcpuLimit} vCPU running; ${a.jobsQueued} queued${a.trial ? " (trial)" : ""}. Shared pool: ${cap.pool.vcpuFree} of ${cap.pool.vcpus} vCPU free.`));
+      }
+      if (opts.check && !ok) process.exitCode = 1;
+    });
+}
+
+interface Capacity {
+  enabled: boolean;
+  at: string;
+  account: { vcpuActive: number; vcpuLimit: number; jobsActive: number; jobsLimit: number; vcpuQueued: number; jobsQueued: number; oldestQueueWaitSeconds: number | null; trial: boolean };
+  sizes: { size: string; label: string; vcpus: number; active: number; queued: number; oldestQueueWaitSeconds: number | null; available: number; trialJobsLeft?: number; limitedBy: string | null }[];
+  pool: { vcpus: number; vcpuUsed: number; vcpuFree: number; updatedAt: string | null };
+}
+
+export function limitText(l: string): string {
+  switch (l) {
+    case "account-jobs": return "your account's job limit";
+    case "account-vcpu": return "your account's vCPU limit";
+    case "pool": return "runner pool full";
+    case "trial": return "trial jobs used up";
+    case "not-enabled": return "not set up";
+    default: return l;
+  }
 }

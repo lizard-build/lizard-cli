@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { repoFromRemote, trialLine } from "../../src/commands/gha.js";
+import { limitText, repoFromRemote, trialLine } from "../../src/commands/gha.js";
 
 describe("repoFromRemote", () => {
   it.each([
@@ -24,5 +24,13 @@ describe("trialLine", () => {
 
   it("states the rule without counts (older server)", () => {
     expect(trialLine({})).toMatch(/^Trial: 20 medium and 10 large runner jobs, then small runners only/);
+  });
+});
+
+describe("limitText", () => {
+  it("names each limit", () => {
+    expect(limitText("account-jobs")).toBe("your account's job limit");
+    expect(limitText("pool")).toBe("runner pool full");
+    expect(limitText("something-new")).toBe("something-new");
   });
 });
