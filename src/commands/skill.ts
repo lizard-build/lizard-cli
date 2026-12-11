@@ -201,9 +201,15 @@ export function registerSkill(program: Command) {
       table(["name", "description", "references"], rows);
     });
 
+  // A skill is documentation. Agents read it through a pipe, where stdout is
+  // not a terminal and the CLI turns JSON on for every command; for this one
+  // that meant 32 KB of markdown escaped onto one line, which `head` cannot
+  // cut and `grep` cannot read. Markdown unless --json is asked for.
+  const wantsJSON = () => isJSONMode() && process.argv.includes("--json");
+
   skill
     .command("get")
-    .description("Print a skill's content (markdown), or one of its references")
+    .description("Print a skill's content as markdown (JSON with --json), or one of its references")
     .argument("<name>", "skill name (e.g. core)")
     .option("--ref <ref>", "print one reference instead (e.g. sandboxes, deploys, sdk)")
     .option("--full", "append every reference after the skill")
@@ -212,7 +218,7 @@ export function registerSkill(program: Command) {
       try {
         if (opts.ref) {
           const md = readRef(src, name, opts.ref);
-          if (isJSONMode()) {
+          if (wantsJSON()) {
             printJSON({ name, ref: opts.ref, path: src.pathOf(name, opts.ref), content: md });
             return;
           }
@@ -227,7 +233,7 @@ export function registerSkill(program: Command) {
             content = `${content.trimEnd()}\n\n---\n<!-- references/${ref}.md -->\n\n${body}`;
           }
         }
-        if (isJSONMode()) {
+        if (wantsJSON()) {
           printJSON({
             name,
             path: src.pathOf(name),

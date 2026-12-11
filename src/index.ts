@@ -480,6 +480,10 @@ async function main() {
     const limitCode = err instanceof APIError ? err.code : undefined;
     const msg = projectDeleted
       ? "This project is being deleted — create a new one with `lizard init`."
+      : accountScope && process.argv.includes("keys") && process.argv.includes("create")
+        // Seen with a coding agent on 11 Dec 2026: its CLI was signed in with a project key, so
+        // creating a key for the SDK failed and it stopped. Give it the routes that work.
+        ? `${baseMsg}\n  This CLI is signed in with a key limited to specific workspaces or projects, and such a key cannot make keys. Create one at https://lizard.build/settings/account-api-keys, or run \`lizard login\` with your own account and try again.`
       : accountScope
         ? `${baseMsg}\n  Your key is limited to specific workspaces or projects. Run this with an unscoped key, or see per-workspace spend with \`lizard metrics\`.`
       : limitCode === "WORKSPACE_SANDBOX_LIMIT"
