@@ -5,7 +5,7 @@ import { api } from "../lib/api.js";
 import { resolveProjectId } from "../lib/config.js";
 import { success, info, isJSONMode, printJSON, table, fail } from "../lib/format.js";
 
-// Sandbox environments: what a project's new sandboxes start with (the dashboard's Sandboxes →
+// Sandbox environments: settings a new sandbox can use (the dashboard's Sandboxes →
 // Environment tab). Server: /api/projects/:id/sandbox-environment (the default environment: its
 // variables, the agents' instruction files, GitHub access) and /sandbox-environments (named
 // environments: variables only). `lizard sandbox create -e <name>` picks one.
@@ -73,11 +73,11 @@ export function registerSandboxEnvironmentCommands(sb: Command) {
   project(sb.command("environments").alias("envs")
     .description("List the project's sandbox environments: the sets of variables a new sandbox can start with (create -e <name>)"))
     .addHelpText("after", `
-A project's new sandboxes start with its environment: variables, the agents' instruction files
-(CLAUDE.md / AGENTS.md) and GitHub access. The Default environment is the project's own; a named
-environment is another complete set of variables, used INSTEAD of the default's when a sandbox is
-created with it. Instructions and GitHub access are the project's, whatever the environment.
+Without -e, lizard sandbox create skips the project's variables, agent instructions and GitHub access.
+Use -e default for all three. A named environment has its own variables and shares the project's
+agent instructions and GitHub access.
 
+  lizard sandbox create -e default
   lizard sandbox environment-create staging --copy-from default
   lizard sandbox environment-set -e staging API_URL=https://staging.example.com
   lizard sandbox create -e staging`)
@@ -147,7 +147,7 @@ created with it. Instructions and GitHub access are the project's, whatever the 
 
   project(sb.command("environment-set").alias("env-set")
     .argument("[assignments...]", "KEY=VALUE ...")
-    .description("Set variables in an environment (new sandboxes get them; running ones keep what they started with)")
+    .description("Set variables for new sandboxes that use this environment")
     .option("-e, --environment <name>", "Environment (default: the project's default environment)")
     .option("--from-file <path>", "Also read KEY=VALUE lines from a file (.env format)"))
     .action(async (pairs: string[], opts) => {
@@ -195,7 +195,7 @@ created with it. Instructions and GitHub access are the project's, whatever the 
     });
 
   project(sb.command("environment-instructions").alias("env-instructions")
-    .description("Show or set the agents' instruction files every new sandbox of the project gets (CLAUDE.md, AGENTS.md)")
+    .description("Show or set agent instructions for sandboxes created with an environment (CLAUDE.md, AGENTS.md)")
     .option("--claude-md <path>", "Set the user-level CLAUDE.md (Claude Code) from a file")
     .option("--agents-md <path>", "Set the user-level AGENTS.md (Codex, OpenCode, pi, Prime) from a file")
     .option("--clear-claude-md", "Remove CLAUDE.md")

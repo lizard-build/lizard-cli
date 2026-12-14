@@ -156,7 +156,7 @@ lizard sandbox expose <id> 8080        # a published container port gets a URL l
   `restart: always` containers. Until then a published port answers nothing: run `docker ps` once.
 - Works as root and as the sandbox's normal users. Images and containers live on the sandbox's own
   disk and count against its size's disk.
-- `gh` is signed in when the project's environment has GitHub access (see [Environments](#environments-what-a-new-sandbox-starts-with)).
+- `gh` is signed in when you choose an environment with GitHub access (see [Environments](#environments-what-a-new-sandbox-starts-with)).
 
 ## Schedules (wake, run, sleep)
 
@@ -211,8 +211,8 @@ lizard sandbox unschedule <sch_id>
 
 ## Environments (what a new sandbox starts with)
 
-A project's environment is what every sandbox created in it starts with (dashboard: Sandboxes →
-Environment). It has three parts:
+Without `-e`, `lizard sandbox create` starts with **None**. It skips the project settings under
+Sandboxes → Environment. Use `lizard sandbox create -e default` to include all three:
 
 - **Variables**: in every process of the sandbox. Stored encrypted; they survive pause and resume.
 - **Agent instructions**: a user-level `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex, OpenCode,
@@ -236,13 +236,15 @@ lizard sandbox environment-rename staging preview
 lizard sandbox environment-rm preview
 lizard sandbox environment-instructions --claude-md ./CLAUDE.md --agents-md ./AGENTS.md
 lizard sandbox environment-instructions --print claude-md | --clear-agents-md
+lizard sandbox create -e default                  # use the project's default environment
 lizard sandbox create -e staging                  # start with the staging variables
 lizard sandbox create --repo owner/name           # one repository of your own, instead of the project's
 ```
 
-- A change applies to sandboxes created after it; a running sandbox keeps what it started with.
-- `-e` takes the environment's name; an unknown one is refused with the names there are
-  (`SANDBOX_ENVIRONMENT_NOT_FOUND`). `-e default` is the same as no `-e`.
+- Existing sandboxes keep their original variables, even after a pause and resume. Variable
+  changes apply to new sandboxes that use the environment.
+- If `-e` names an unknown environment, the server returns `SANDBOX_ENVIRONMENT_NOT_FOUND`
+  and lists the available names.
 - Every command takes `-p <project>`; without it, the linked project, else the default project.
 - Up to 200 variables per environment (names: letters, digits and `_`; values up to 32 KB) and 20
   named environments per project (names: letters, digits, spaces and `. _ -`, at most 40 characters).
