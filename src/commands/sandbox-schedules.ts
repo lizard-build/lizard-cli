@@ -19,6 +19,8 @@ interface Schedule {
 }
 
 interface Run {
+  scheduleId: string; sandboxId: string;
+  command?: string | null; prompt?: string | null; agent?: string | null;
   id: string; status: string; woke: boolean; slept: boolean; startedAt: string; endedAt: string | null;
   durationMs: number | null; exitCode: number | null; conversationId: string | null; output: string | null; error: string | null;
 }
@@ -38,10 +40,11 @@ export function dailyCron(at: string, weekdays: boolean): string {
 }
 
 const when = (s: Schedule) => (s.every ? `every ${s.every}` : `cron ${s.cron}${s.timezone !== "UTC" ? ` (${s.timezone})` : ""}`);
-const what = (s: Schedule) => {
-  const t = (s.kind === "prompt" ? s.prompt : s.command) ?? "";
-  const one = t.replace(/\s+/g, " ").trim();
-  return `${s.kind === "prompt" ? chalk.cyan(s.agent ?? "agent") : chalk.magenta("$")} ${one.length > 50 ? one.slice(0, 49) + "…" : one}`;
+const what = (s: Schedule | Run) => {
+  const text = s.command ?? s.prompt;
+  if (text == null) return chalk.dim("Not recorded");
+  const one = text.replace(/\s+/g, " ").trim();
+  return `${s.command == null ? chalk.cyan(s.agent ?? "agent") : chalk.magenta("$")} ${one.length > 50 ? one.slice(0, 49) + "…" : one}`;
 };
 const inFuture = (iso: string) => {
   const s = Math.round((Date.parse(iso) - Date.now()) / 1000);
@@ -110,9 +113,9 @@ export function addCreateScheduleOptions(c: Command): Command {
 
 /** The schedule a `sandbox create` asked for, checked before anything is created; null: none. */
 export function createScheduleBody(opts: Record<string, any>): Record<string, unknown> | null {
-  const timing = !!(opts.every || opts.cron || opts.dailyAt);
+  const timing = [opts.every, opts.cron, opts.dailyAt].some((value) => value !== undefined);
   if (opts.weekdays && !opts.dailyAt) fail("--weekdays goes with --daily-at HH:MM, e.g. --daily-at 09:00 --weekdays", 2, "USAGE");
-  const task = !!(opts.prompt || opts.promptFile || opts.command);
+  const task = [opts.prompt, opts.promptFile, opts.command].some((value) => value !== undefined);
   const extras = ["tz", "weekdays", "agent", "model", "effort", "runTimeout", "scheduleName"].filter((k) => opts[k] !== undefined);
   if (!timing && !task) {
     if (extras.length) fail("These options belong to a schedule: add --every 10m (or --daily-at 09:00, or --cron) and --command \"...\" (or --prompt)", 2, "USAGE");
@@ -141,10 +144,15 @@ export const scheduleLine = (s: Schedule) => `${s.id}: ${when(s)}${s.nextRunAt ?
 
 function taskBody(opts: Record<string, any>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
+  if ([opts.every, opts.cron, opts.dailyAt].filter((value) => value !== undefined).length > 1) {
+    fail("Give one of --every, --daily-at and --cron", 2, "USAGE");
+  }
+  if ([opts.command, opts.prompt, opts.promptFile].filter((value) => value !== undefined).length > 1) {
+    fail("Give one of --command, --prompt and --prompt-file", 2, "USAGE");
+  }
   if (opts.every) body.every = opts.every;
   if (opts.cron) body.cron = opts.cron;
   if (opts.dailyAt) {
-    if (opts.every || opts.cron) fail("Give one of --every, --daily-at and --cron", 2, "USAGE");
     body.cron = dailyCron(opts.dailyAt, !!opts.weekdays);
   } else if (opts.weekdays) fail("--weekdays goes with --daily-at HH:MM", 2, "USAGE");
   if (opts.tz) body.timezone = opts.tz;
@@ -154,7 +162,7 @@ function taskBody(opts: Record<string, any>): Record<string, unknown> {
   if (opts.agent) body.agent = opts.agent;
   if (opts.model) body.model = opts.model;
   if (opts.effort) body.reasoningEffort = opts.effort;
-  if (opts.timeout) body.timeoutSeconds = opts.timeout;
+  if (opts.timeout !== undefined) body.timeoutSeconds = opts.timeout;
   if (opts.filesOnly) body.keepMemory = false;
   if (opts.name) body.name = opts.name;
   return body;
@@ -268,25 +276,22 @@ Examples:
   sb.command("schedule-runs")
     .argument("[scheduleId]", "Schedule ID (sch_...). Without one: the project's latest runs, across its schedules")
     .description("Show a schedule's recent runs, or the project's latest runs across all its schedules; --output prints the latest run's output")
-    .option("-n, --limit <n>", "How many runs", "20")
+    .option("-n, --limit <n>", "How many runs to show (up to 200)", "20")
     .option("-o, --output", "Print the latest run's output in full")
     .option("-p, --project <id>", "Without a schedule ID: this project (name, slug, or ID) instead of the linked one")
     .action(async (sid: string | undefined, opts) => {
-      const limit = Math.min(Math.max(Number(opts.limit) || 20, 1), 200);
+      const limit = Math.min(Math.max(Math.trunc(Number(opts.limit) || 20), 1), 200);
       if (!sid) {
-        // What the dashboard's Schedules tab shows: every schedule of the project, their runs merged.
+        // The server sorts the whole project before limiting. Surface any read failure.
         const projectId = await resolveProjectId(opts.project);
-        const { schedules } = await api.get<{ schedules: Schedule[] }>(`/api/sandbox-schedules?projectId=${encodeURIComponent(projectId)}`);
-        const per = await Promise.all(schedules.map((s) =>
-          api.get<{ runs: Run[] }>(`/api/sandbox-schedules/${s.id}/runs?limit=${Math.min(limit, 20)}`).then((r) => r.runs.map((run) => ({ run, schedule: s })), () => [])));
-        const rows = per.flat().sort((x, y) => Date.parse(y.run.startedAt) - Date.parse(x.run.startedAt)).slice(0, limit);
-        if (isJSONMode()) return printJSON(rows.map(({ run, schedule }) => ({ ...run, scheduleId: schedule.id, sandboxId: schedule.sandboxId })));
+        const { runs: rows } = await api.get<{ runs: Run[] }>(`/api/sandbox-schedules/runs?projectId=${encodeURIComponent(projectId)}&limit=${limit}`);
+        if (isJSONMode()) return printJSON(rows);
         if (!rows.length) return info("No runs yet. A schedule is set when a sandbox is created: lizard sandbox create --every 10m --command \"...\"");
-        if (opts.output) return printRun(rows[0].run, true);
-        const worked = rows.reduce((n, r) => n + (r.run.durationMs ?? 0), 0);
-        table(["started", "sandbox", "ran", "status", "worked", "schedule"], rows.map(({ run, schedule }) => [
-          timeAgo(run.startedAt), schedule.sandboxId, what(schedule), runStatus(run.status),
-          run.durationMs != null ? `${Math.round(run.durationMs / 1000)}s` : "-", schedule.id,
+        if (opts.output) return printRun(rows[0], true);
+        const worked = rows.reduce((n, r) => n + (r.durationMs ?? 0), 0);
+        table(["started", "sandbox", "ran", "status", "worked", "schedule"], rows.map((run) => [
+          timeAgo(run.startedAt), run.sandboxId, what(run), runStatus(run.status),
+          run.durationMs != null ? `${Math.round(run.durationMs / 1000)}s` : "-", run.scheduleId,
         ]));
         return info(chalk.dim(`${rows.length} run${rows.length === 1 ? "" : "s"}, ${Math.round(worked / 1000)}s worked in total`));
       }

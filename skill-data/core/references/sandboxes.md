@@ -173,13 +173,16 @@ lizard sandbox create -e staging --timeout 0 --every 1h --command "./check.sh"  
 lizard sandbox schedule <id> --every 10m --command "..."   # only in the sandbox's first 15 minutes
 lizard sandbox schedules [<id>]                 # list, with next and last run
 lizard sandbox schedule-show <sch_id>           # one schedule, with the full prompt or command
-lizard sandbox schedule-runs [-p <project>]     # the project's latest runs across all its schedules
+lizard sandbox schedule-runs [-p <project>] [-n 50]  # latest runs across all schedules (20 by default, up to 200)
 lizard sandbox schedule-runs <sch_id> [-o]      # one schedule's history; -o prints the latest output
 lizard sandbox schedule-run <sch_id> --wait     # run now and print the result
 lizard sandbox schedule-set <sch_id> --every 15m | --off | --on
 lizard sandbox unschedule <sch_id>
 ```
 
+- The CLI checks the schedule before it starts a sandbox. If a later step fails, check
+  `sandboxId` and `scheduleError` in the JSON response. A sandbox that started can still incur charges.
+- Project history shows the command or prompt each run used. Older runs can show `Not recorded`.
 - `create --timeout` is the sandbox's lifetime: milliseconds or a duration (`20m`, `2h`); `0` = never
   expires. A schedule's own run limit on create is `--run-timeout`.
 - A `--prompt` schedule set at create runs the template's own agent (`-t claude` → claude) unless

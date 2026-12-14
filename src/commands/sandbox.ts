@@ -255,6 +255,9 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
         throw new Error(`--prompt needs a sandbox with a coding agent, and the '${opts.template}' template has none. Add -t claude (or codex, opencode, pi, prime), or schedule a --command instead.`);
       }
 
+      // Let the server check the same draft it will attach before starting a billable sandbox.
+      if (scheduleBody) await api.post("/api/sandbox-schedules/validate", scheduleBody);
+
       // A sandbox must belong to a project — billing is metered per project.
       // resolveProjectScope throws a clear "No project linked…" error when
       // there's no --project and the cwd isn't linked, so the CLI can never
