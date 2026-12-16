@@ -78,6 +78,7 @@ const paid: Subscription = {
 const tiers: TierOption[] = [
   { tier: "pro", priceCents: 1900, includedCents: 1900, sandboxVcpu: 40, trial: true, available: true },
   { tier: "pro_99", priceCents: 9900, includedCents: 9900, sandboxVcpu: 220, trial: false, available: true },
+  { tier: "pro_199", priceCents: 19900, includedCents: 19900, sandboxVcpu: 440, trial: false, available: true },
   { tier: "pro_499", priceCents: 49900, includedCents: 49900, sandboxVcpu: 1200, trial: false, available: true },
 ];
 
@@ -168,10 +169,28 @@ describe("lizard billing (status)", () => {
     });
     await run(["billing"]);
     const text = out();
-    expect(text).toContain("Pro 20x  active");
+    expect(text).toContain("Pro 25x  active");
     expect(text).toContain("$499/month");
-    expect(text).toMatch(/Next period: moves to Pro 5x on \w{3} \d+, \d{4}\. Run lizard billing tier 20x to stay on Pro 20x\./);
+    expect(text).toMatch(/Next period: moves to Pro 5x on \w{3} \d+, \d{4}\. Run lizard billing tier 25x to stay on Pro 25x\./);
     expect(text).toContain("Sandboxes: up to 1,200 vCPU at once");
+  });
+
+  test("Pro 10x shows its name, price and vCPU limit, and a pending move down names it", async () => {
+    routes({
+      "GET /api/billing/subscription": () => reply(200, {
+        ...paid, tier: "pro_199", pendingTier: null, priceCents: 19900, includedCents: 19900, tiers,
+        limits: { tier: "pro_199", replicasPerApp: 5, sandboxVcpu: 440, maxSandboxCpus: 16 },
+      }),
+    });
+    await run(["billing"]);
+    expect(out()).toContain("Pro 10x  active");
+    expect(out()).toContain("$199/month");
+    expect(out()).toContain("Sandboxes: up to 440 vCPU at once");
+
+    stdout = [];
+    routes({ "GET /api/billing/subscription": () => reply(200, { ...paid, tier: "pro_499", pendingTier: "pro_199", tiers }) });
+    await run(["billing"]);
+    expect(out()).toMatch(/Next period: moves to Pro 10x on \w{3} \d+, \d{4}\. Run lizard billing tier 25x to stay on Pro 25x\./);
   });
 
   test("the trial shows its sandbox sizes instead of a vCPU limit", async () => {
@@ -303,7 +322,16 @@ describe("lizard billing actions", () => {
     await run(["billing", "start", "--tier", "5x", "--no-open"]);
     expect(calls()).toEqual([{ key: "POST /api/billing/subscription/checkout", body: { tier: "pro_99" } }]);
     expect(out()).toContain("Pro 5x starts today and is charged from day one.");
-    await expect(run(["billing", "start", "--tier", "10x"])).rejects.toThrow('Unknown tier "10x". Use pro, 5x or 20x.');
+    await expect(run(["billing", "start", "--tier", "50x"])).rejects.toThrow('Unknown tier "50x". Use pro, 5x, 10x or 25x.');
+  });
+
+  test("start --tier 10x opens Checkout for Pro 10x, and 25x for the $499 tier", async () => {
+    routes({ "POST /api/billing/subscription/checkout": () => reply(200, { url: "https://checkout.stripe.com/c/pay/cs_10", sessionId: "cs_10", trialDays: null, trialCreditCents: null }) });
+    await run(["billing", "start", "--tier", "10x", "--no-open"]);
+    expect(out()).toContain("Pro 10x starts today and is charged from day one.");
+    await run(["billing", "start", "--tier", "25x", "--no-open"]);
+    expect(out()).toContain("Pro 25x starts today and is charged from day one.");
+    expect(calls().map((c) => c.body)).toEqual([{ tier: "pro_199" }, { tier: "pro_499" }]);
   });
 
   test("tier moves up now, down next period, and cancels a pending move", async () => {
@@ -336,9 +364,29 @@ describe("lizard billing actions", () => {
       "GET /api/billing/subscription": () => reply(200, onPro),
       "POST /api/billing/subscription/tier": () => reply(200, { status: "requires_action", tier: "pro", pendingTier: null, effectiveAt: null, invoiceUrl: "https://invoice.stripe.com/i/up" }),
     });
-    await run(["billing", "tier", "20x", "-y", "--no-open"]);
+    await run(["billing", "tier", "25x", "-y", "--no-open"]);
+    expect(calls().at(-1)).toEqual({ key: "POST /api/billing/subscription/tier", body: { tier: "pro_499" } });
     expect(out()).toContain("Your bank needs you to confirm the payment. You stay on Pro until you do:");
     expect(out()).toContain("https://invoice.stripe.com/i/up");
+  });
+
+  test("tier 10x moves up to Pro 10x, and the old name 20x still picks the $499 tier", async () => {
+    const onPro5x = { ...paid, tier: "pro_99", pendingTier: null, tiers };
+    routes({
+      "GET /api/billing/subscription": () => reply(200, onPro5x),
+      "POST /api/billing/subscription/tier": () => reply(200, { status: "upgraded", tier: "pro_199", pendingTier: null, effectiveAt: now, invoiceUrl: null }),
+    });
+    await run(["billing", "tier", "10x", "-y"]);
+    expect(calls().at(-1)).toEqual({ key: "POST /api/billing/subscription/tier", body: { tier: "pro_199" } });
+    expect(err()).toContain("You are on Pro 10x now.");
+
+    routes({
+      "GET /api/billing/subscription": () => reply(200, { ...onPro5x, tier: "pro_199" }),
+      "POST /api/billing/subscription/tier": () => reply(200, { status: "upgraded", tier: "pro_499", pendingTier: null, effectiveAt: now, invoiceUrl: null }),
+    });
+    await run(["billing", "tier", "20x", "-y"]);
+    expect(calls().at(-1)).toEqual({ key: "POST /api/billing/subscription/tier", body: { tier: "pro_499" } });
+    expect(err()).toContain("You are on Pro 25x now.");
   });
 
   test("tier on the current tier asks nothing and says so", async () => {
@@ -428,7 +476,16 @@ describe("parseTier", () => {
   test("takes the names people type", () => {
     expect(["pro", "1x", "Pro"].map(parseTier)).toEqual(["pro", "pro", "pro"]);
     expect(["5x", "pro-5x", "Pro 5x", "pro_99", "99"].map(parseTier)).toEqual(Array(5).fill("pro_99"));
-    expect(["20x", "pro-20x", "pro_499", "499"].map(parseTier)).toEqual(Array(4).fill("pro_499"));
+    expect(["10x", "pro-10x", "pro10x", "Pro 10x", "pro_199", "199"].map(parseTier)).toEqual(Array(6).fill("pro_199"));
+    expect(["25x", "pro-25x", "pro25x", "Pro 25x", "pro_499", "499"].map(parseTier)).toEqual(Array(6).fill("pro_499"));
+  });
+
+  test("the $499 tier's old name, Pro 20x, still picks it", () => {
+    expect(["20x", "pro-20x", "pro20x", "Pro 20x"].map(parseTier)).toEqual(Array(4).fill("pro_499"));
+  });
+
+  test("an unknown tier names the ones there are", () => {
+    expect(() => parseTier("50x")).toThrow('Unknown tier "50x". Use pro, 5x, 10x or 25x.');
   });
 });
 

@@ -103,7 +103,16 @@ Prices are per hour, billed per second while the sandbox runs, flat by size: mea
 
 Lizard Sandboxes run as Firecracker microVMs, each with its own kernel. If a sandbox cannot start, creation fails with an error.
 
-An account's limit counts vCPU of running sandboxes (Nano 1, Mini 1, Small 2, Medium 4, Large 8; paused ones don't count), across all of the owner's workspaces: 1 Small, 2 Mini and 2 Nano at a time on the trial (counted by size, not vCPU), 40 vCPU on Pro, 220 on Pro 5x and 1,200 on Pro 20x. Starts are limited only on the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x and Pro 20x have unlimited starts. Enterprise has no fixed limit on sandboxes running at once: each customer's agreement sets the limit per workspace, and running, paused and crashed sandboxes all count toward it. Over a limit the API answers 429 `SANDBOX_LIMIT_REACHED` (with `unit: "vcpu"`, `limit`, `running` and `needed`, all in vCPU) or `SANDBOX_RATE_LIMITED` (with `retryAfterS`).
+An account's limit counts vCPU of running sandboxes (Mini 1, Small 2, Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's workspaces: 1 Small, 2 Mini and 2 Nano at a time on the trial (counted by size, not vCPU), 40 vCPU on Pro, 220 on Pro 5x, 440 on Pro 10x and 1,200 on Pro 25x (called Pro 20x until 2026-12-16). Nano have their own count on each Pro tier: 100 at once on Pro, 500 on Pro 5x, 1,000 on Pro 10x and 2,500 on Pro 25x. A mix splits the plan: on Pro, 50 Nano use half of it and leave 20 vCPU, so in `running` and `needed` a Nano counts as its share of a vCPU (0.4 on Pro). How many sandboxes of one size run at once:
+
+| Plan | Small | Medium | Large | Big | Nano |
+|---|---|---|---|---|---|
+| Pro | 20 | 10 | 5 | 2 | 100 |
+| Pro 5x | 110 | 55 | 27 | 13 | 500 |
+| Pro 10x | 220 | 110 | 55 | 27 | 1,000 |
+| Pro 25x | 600 | 300 | 150 | 75 | 2,500 |
+
+Starts are limited only on the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x, Pro 10x and Pro 25x have unlimited starts. Enterprise has no fixed limit on sandboxes running at once: each customer's agreement sets the limit per workspace, and running, paused and crashed sandboxes all count toward it. Over a limit the API answers 429 `SANDBOX_LIMIT_REACHED` (with `unit: "vcpu"`, `limit`, `running` and `needed`, all in vCPU) or `SANDBOX_RATE_LIMITED` (with `retryAfterS`).
 
 ## Interactive shell
 
@@ -288,7 +297,7 @@ lizard sandbox exec <id> -- lizard-desktop screenshot --path   # writes the PNG 
 
 ## Volumes
 
-Use `lizard volume create <name> --size <gb> --project <project>` for persistent sandbox storage. Names are unique within a project; use lowercase letters, digits and dashes (up to 64 characters). Pass the name to `lizard sandbox create --volume <name>`. New volumes default to 5 GB and allow 1–50 GB. The CLI reads the server's current size limits before creating a volume; a server config override may change the maximum. Existing larger volumes keep their size. Storage charges cover used bytes, not the whole allocation.
+Use `lizard volume create <name> --size <gb> --project <project>` for persistent sandbox storage. Names are unique within a project; use lowercase letters, digits and dashes (up to 64 characters). Pass the name to `lizard sandbox create --volume <name>`. New volumes default to 5 GB and allow 1–50 GB, or up to 1,000 GB (1 TB) on Pro 5x, Pro 10x and Pro 25x. The CLI reads the server's current size limits before creating a volume; a server config override may change the maximum. Existing larger volumes keep their size. Storage charges cover used bytes, not the whole allocation.
 
 Persistent volumes for sandboxes. A volume's name is its key within the project; every command takes a name or ID.
 
@@ -300,7 +309,7 @@ lizard volume rm <name> [-y]                                  # refused while at
 lizard sandbox create --volume <name>                         # attach at create time
 ```
 
-A volume attaches to one sandbox at a time (409 `Volume is already attached to another sandbox`); a paused sandbox keeps its volume. A workspace holds 200 GB of volumes by default (`volume_quota_exceeded`). For a deployed service's volume, see `lizard volume create <name> --service <svc>` in the core guide.
+A volume attaches to one sandbox at a time (409 `Volume is already attached to another sandbox`); a paused sandbox keeps its volume. A workspace holds 200 GB of volumes by default, and at least 1 TB on Pro 5x, Pro 10x and Pro 25x (`volume_quota_exceeded`). For a deployed service's volume, see `lizard volume create <name> --service <svc>` in the core guide.
 
 `volume resize` is online: an attached sandbox keeps running, and its `/workspace` shows the new size right away. A volume grown while detached gets the new size when a sandbox next mounts it. A volume grows but does not shrink: asking for less fails with `volume_shrink_unsupported`. Older volumes are the exception: they can shrink if at least 10% of the new size stays free (`volume_too_full_to_shrink` otherwise). The size limit (`volume_too_large`) and the workspace's volume quota apply as at create. `The volume is not ready` (HTTP 409) right after create means retry in a few seconds.
 

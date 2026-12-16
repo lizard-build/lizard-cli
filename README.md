@@ -110,7 +110,7 @@ Run `lizard --help` for the full list.
 ```bash
 lizard billing          # plan, trial, usage this month, next charge
 lizard billing start    # start the Pro trial in Stripe Checkout
-lizard billing tier 5x  # move a paid subscription to pro, 5x or 20x
+lizard billing tier 5x  # move a paid subscription to pro, 5x, 10x or 25x
 lizard billing promo X  # redeem a promo code for a longer trial
 ```
 
