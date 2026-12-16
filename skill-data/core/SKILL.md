@@ -328,7 +328,7 @@ Billing belongs to the account owner. `lizard billing --workspace <id> --json` s
 ```sh
 lizard billing --json              # plan, trial, this month's usage, next charge, billingUrl
 lizard billing start --json        # Stripe Checkout link: the Pro trial, or Pro at once
-lizard billing tier 5x -y --json   # move a paid Pro subscription to pro, 5x or 20x
+lizard billing tier 5x -y --json   # move a paid Pro subscription to pro, 5x, 10x or 25x
 lizard billing promo <code> --json # a longer trial with more trial usage
 lizard billing open                # the Billing page
 lizard metrics --cost --json       # one project's cost per hour and this period's usage (owner only; a key limited to projects can't read costs); proCredits on Pro
@@ -343,16 +343,21 @@ accounts run a longer trial without a card: read `trial.endsAt` and
 `trial.creditCents` from `lizard billing --json` instead of assuming. When
 the trial usage runs out, running resources pause and nothing new can be created
 until Pro starts. Data is kept. Promo codes work only before the first payment.
-Pro 5x ($99/month, $99 of usage) and Pro 20x ($499/month, $499) work the same
-way and run more Sandboxes at once. They have no trial: `lizard billing start
---tier 5x` charges today. A paid subscription changes tier with `lizard billing
-tier <pro|5x|20x>`: up is charged now, prorated, and the new limits apply at once;
-down starts with the next period. `lizard billing --json` shows `tier` and
-`pendingTier`. Sandbox limits count vCPU of running sandboxes (Nano 1, Mini 1, Small 2,
-Medium 4, Large 8; paused ones don't count), across all of the owner's workspaces: the trial
-runs 1 Small, 2 Mini and 2 Nano at a time, Pro 40 vCPU, Pro 5x 220, Pro 20x 1,200. Sandbox
-starts are limited only on the trial (6 a minute, 30 an hour, 100 a day); Pro,
-Pro 5x and Pro 20x have unlimited starts. Trial
+Pro 5x ($99/month, $99 of usage), Pro 10x ($199/month, $199) and Pro 25x
+($499/month, $499) work the same way, run more Sandboxes at once and allow sandbox
+volumes up to 1 TB. They have no trial: `lizard billing start --tier 10x` charges today. A
+paid subscription changes tier with `lizard billing tier <pro|5x|10x|25x>`: up is
+charged now, prorated, and the new limits apply at once; down starts with the next
+period. Pro 25x was called Pro 20x until 2026-12-16; `20x` still picks it.
+`lizard billing --json` shows `tier` (`pro`, `pro_99`, `pro_199` or `pro_499`)
+and `pendingTier`. Sandbox limits count vCPU of running sandboxes (Mini 1, Small 2,
+Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's
+workspaces: Pro runs 40 vCPU, Pro 5x 220, Pro 10x 440, Pro 25x 1,200. Nano have
+their own count: Pro runs 100 Nano at once, Pro 5x 500, Pro 10x 1,000, Pro 25x
+2,500. A mix splits the plan: on Pro, 50 Nano use half of it and leave 20 vCPU. The
+trial runs 1 Small, 2 Mini and 2 Nano at a time. Sandbox starts are limited only on
+the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x, Pro 10x and Pro 25x
+have unlimited starts. Trial
 accounts run 1 replica per app; after the first paid invoice, 5. Pro cards are changed or removed on the Billing page;
 `lizard billing payment-methods remove` works only for Enterprise accounts (Pro: 409 `CREDITS_NOT_AVAILABLE`).
 Enterprise accounts pay as you go, invoiced monthly. There are no top-ups, no

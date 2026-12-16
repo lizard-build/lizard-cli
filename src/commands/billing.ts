@@ -6,8 +6,8 @@ import { api, withQuery, getBaseURL, isNotFound } from "../lib/api.js";
 import { success, isJSONMode, printJSON, table, isTTY, timeAgo, info, warn } from "../lib/format.js";
 
 // `lizard billing` — the account's plan (docs/pro-billing-api.md on the platform
-// repo). Pro is $19/month with $19 of usage included each month (Pro 5x $99, Pro 20x
-// $499, on the same terms); usage above that is pay as you go. Unlike most commands this never takes --project/--service:
+// repo). Pro is $19/month with $19 of usage included each month (Pro 5x $99, Pro 10x
+// $199, Pro 25x $499, on the same terms); usage above that is pay as you go. Unlike most commands this never takes --project/--service:
 // billing belongs to the account, not a workspace. `lizard credits` is the old name.
 
 /** Old prepaid credits (`plan: "payg"`) keep working until this date. */
@@ -22,7 +22,7 @@ export interface Subscription {
   plan: "none" | "pro" | "payg" | "enterprise" | string;
   status: "none" | "trialing" | "active" | "past_due" | "canceled" | string;
   isOwner?: boolean;
-  /** "pro" | "pro_99" | "pro_499"; null without a live subscription. Older servers omit it. */
+  /** "pro" | "pro_99" | "pro_199" | "pro_499"; null without a live subscription. Older servers omit it. */
   tier?: string | null;
   /** A move to a lower tier that starts with the next period. */
   pendingTier?: string | null;
@@ -77,12 +77,20 @@ interface TierChange {
   invoiceUrl: string | null;
 }
 
-/** Pro's tiers: what the API calls them, what people call them, and what `lizard billing tier` takes. */
+/** Pro's tiers: what the API calls them, what people call them, and what `lizard billing tier` takes.
+ *  The $499 tier was Pro 20x until 2026-12-16: its id stays `pro_499`, and `20x` still picks it. */
 const TIERS = [
   { tier: "pro", label: "Pro", arg: "pro", aliases: ["pro", "1x", "19"] },
   { tier: "pro_99", label: "Pro 5x", arg: "5x", aliases: ["5x", "pro-5x", "pro5x", "pro_99", "99"] },
-  { tier: "pro_499", label: "Pro 20x", arg: "20x", aliases: ["20x", "pro-20x", "pro20x", "pro_499", "499"] },
+  { tier: "pro_199", label: "Pro 10x", arg: "10x", aliases: ["10x", "pro-10x", "pro10x", "pro_199", "199"] },
+  {
+    tier: "pro_499", label: "Pro 25x", arg: "25x",
+    aliases: ["25x", "pro-25x", "pro25x", "pro_499", "499", "20x", "pro-20x", "pro20x"],
+  },
 ];
+
+/** "pro, 5x, 10x or 25x": what `lizard billing tier` takes. */
+const TIER_ARGS = TIERS.map((t) => t.arg).join(", ").replace(/, (?=[^,]*$)/, " or ");
 
 export function tierLabel(tier: string | null | undefined): string {
   return TIERS.find((t) => t.tier === tier)?.label ?? "Pro";
@@ -92,7 +100,7 @@ export function tierLabel(tier: string | null | undefined): string {
 export function parseTier(input: string): string {
   const key = input.trim().toLowerCase().replace(/\s+/g, "-");
   const found = TIERS.find((t) => t.aliases.includes(key));
-  if (!found) throw new Error(`Unknown tier "${input}". Use pro, 5x or 20x.`);
+  if (!found) throw new Error(`Unknown tier "${input}". Use ${TIER_ARGS}.`);
   return found.tier;
 }
 
@@ -448,7 +456,7 @@ export function registerBilling(program: Command) {
     .command("start")
     .description("Start Pro in Stripe Checkout: the trial if the account can have one, otherwise Pro at once")
     .option("--return-url <path>", "Dashboard path to come back to after Checkout, e.g. /projects/abc")
-    .option("--tier <tier>", "pro (default), 5x ($99/month) or 20x ($499/month); 5x and 20x have no trial")
+    .option("--tier <tier>", "pro (default), 5x ($99/month), 10x ($199/month) or 25x ($499/month); only pro has a trial")
     .option("--no-open", "Print the Checkout link instead of opening a browser")
     .action(async (opts) => {
       const tier = opts.tier ? parseTier(opts.tier) : undefined;
@@ -500,7 +508,7 @@ export function registerBilling(program: Command) {
 
   cmd
     .command("tier <tier>")
-    .description("Move a paid Pro subscription to pro, 5x ($99/month) or 20x ($499/month): up is charged now, prorated; down starts with the next period")
+    .description("Move a paid Pro subscription to pro, 5x ($99/month), 10x ($199/month) or 25x ($499/month): up is charged now, prorated; down starts with the next period")
     .option("-y, --yes", "Skip confirmation")
     .option("--no-open", "Print the payment link instead of opening a browser")
     .action(async (input: string, opts) => {
