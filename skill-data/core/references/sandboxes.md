@@ -17,6 +17,7 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 - [Environments (what a new sandbox starts with)](#environments-what-a-new-sandbox-starts-with)
 - [Desktop (computer use)](#desktop-computer-use)
 - [Volumes](#volumes)
+- [Shared volumes](#shared-volumes)
 - [Snapshots and pause/resume](#snapshots-and-pauseresume)
 
 ## Templates
@@ -312,6 +313,26 @@ lizard sandbox create --volume <name>                         # attach at create
 A volume attaches to one sandbox at a time (409 `Volume is already attached to another sandbox`); a paused sandbox keeps its volume. A workspace holds 200 GB of volumes by default, and at least 1 TB on Pro 5x, Pro 10x and Pro 25x (`volume_quota_exceeded`). For a deployed service's volume, see `lizard volume create <name> --service <svc>` in the core guide.
 
 `volume resize` is online: an attached sandbox keeps running, and its `/workspace` shows the new size right away. A volume grown while detached gets the new size when a sandbox next mounts it. A volume grows but does not shrink: asking for less fails with `volume_shrink_unsupported`. Older volumes are the exception: they can shrink if at least 10% of the new size stays free (`volume_too_full_to_shrink` otherwise). The size limit (`volume_too_large`) and the workspace's volume quota apply as at create. `The volume is not ready` (HTTP 409) right after create means retry in a few seconds.
+
+## Shared volumes
+
+A shared volume is one disk that several running sandboxes of a project mount at the same time, read/write or read-only (API only for now; not yet available to every account):
+
+```
+POST   /api/shared-volumes                          {"projectId", "name", "sizeGb", "region"?}
+POST   /api/sandboxes/<id>/shared-volumes           {"volumeId", "path": "/mnt/team", "readOnly"?: true}
+GET    /api/sandboxes/<id>/shared-volumes
+DELETE /api/sandboxes/<id>/shared-volumes/<volumeId>    # unmounts (pending writes are saved first)
+DELETE /api/shared-volumes/<id>                     # refused while attached; deletes the data
+```
+
+- Changes made in one sandbox show in another when the file is opened again (close-to-open), not byte by byte as they happen. Use `flock` or `fcntl` locks to coordinate writers: they work across sandboxes. An exclusive lock needs the lock file open for writing, so write `( flock 9; your-command ) 9>>/mnt/team/.lock`: `flock /mnt/team/.lock your-command` opens it read-only and fails with `Bad file descriptor`.
+- Files keep their owners: `chown`, `tar -x` as root and Postgres data directories work as on a local disk. A new volume's top directory belongs to uid 1000 (`user`), so both root and `user` can write there. Setuid bits and device files on a shared volume have no effect in any sandbox.
+- **A full volume shows up at `fsync()` or `close()`, not at `write()`.** Writes are cached and sent later, so `write()` succeeds and `No space left on device` (`ENOSPC`) comes from the `fsync()` or `close()` that sends them; until then `ls -l` may even show the whole file. Check the result of `close()` (and `fsync()` where the data matters), or watch `df -h /mnt/team`; a program that ignores it loses the data that did not fit.
+- If the volume stops answering for about a minute, file operations on it fail with `Input/output error` instead of hanging; it recovers by itself when the volume is back.
+- Read-only is enforced on the volume's side: remounting it read-write in the sandbox does not make it writable.
+- The mount is the sandbox's own: its access works only from that sandbox. A pause ends it; after `sandbox resume` it is mounted again by itself, usually within a minute.
+- A sandbox and its shared volume must be in the same region (409 `SHARED_VOLUME_REGION`); for now also on the same server (409 `SHARED_VOLUME_NODE`).
 
 ## Snapshots and pause/resume
 
