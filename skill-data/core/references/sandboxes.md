@@ -103,14 +103,14 @@ Prices are per hour, billed per second while the sandbox runs, flat by size: mea
 
 Lizard Sandboxes run as Firecracker microVMs, each with its own kernel. If a sandbox cannot start, creation fails with an error.
 
-An account's limit counts vCPU of running sandboxes (Mini 1, Small 2, Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's workspaces: 1 Small, 2 Mini and 2 Nano at a time on the trial (counted by size, not vCPU), 40 vCPU on Pro, 220 on Pro 5x, 440 on Pro 10x and 1,200 on Pro 25x (called Pro 20x until 2026-12-16). Nano have their own count on each Pro tier: 100 at once on Pro, 500 on Pro 5x, 1,000 on Pro 10x and 2,500 on Pro 25x. A mix splits the plan: on Pro, 50 Nano use half of it and leave 20 vCPU, so in `running` and `needed` a Nano counts as its share of a vCPU (0.4 on Pro). How many sandboxes of one size run at once:
+An account's limit counts vCPU of running sandboxes (Mini 1, Small 2, Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's workspaces: 1 Small, 2 Mini and 2 Nano at a time on the trial (counted by size, not vCPU), 60 vCPU on Pro, 330 on Pro 5x, 660 on Pro 10x and 1,800 on Pro 25x (called Pro 20x until 2026-12-16). Nano have their own count on each Pro tier: 100 at once on Pro, 500 on Pro 5x, 1,000 on Pro 10x and 2,500 on Pro 25x. A mix splits the plan: on Pro, 50 Nano use half of it and leave 30 vCPU, so in `running` and `needed` a Nano counts as its share of a vCPU (0.6 on Pro). How many sandboxes of one size run at once:
 
 | Plan | Small | Medium | Large | Big | Nano |
 |---|---|---|---|---|---|
-| Pro | 20 | 10 | 5 | 2 | 100 |
-| Pro 5x | 110 | 55 | 27 | 13 | 500 |
-| Pro 10x | 220 | 110 | 55 | 27 | 1,000 |
-| Pro 25x | 600 | 300 | 150 | 75 | 2,500 |
+| Pro | 30 | 15 | 7 | 3 | 100 |
+| Pro 5x | 165 | 82 | 41 | 20 | 500 |
+| Pro 10x | 330 | 165 | 82 | 41 | 1,000 |
+| Pro 25x | 900 | 450 | 225 | 112 | 2,500 |
 
 Starts are limited only on the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x, Pro 10x and Pro 25x have unlimited starts. Enterprise has no fixed limit on sandboxes running at once: each customer's agreement sets the limit per workspace, and running, paused and crashed sandboxes all count toward it. Over a limit the API answers 429 `SANDBOX_LIMIT_REACHED` (with `unit: "vcpu"`, `limit`, `running` and `needed`, all in vCPU) or `SANDBOX_RATE_LIMITED` (with `retryAfterS`).
 

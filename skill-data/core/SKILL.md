@@ -274,7 +274,7 @@ The loop: run `lizard gha --json` and act on `next`, then run it again. Repeat u
 - `next.actor: "agent"`: do it yourself: run `next.command` (or, with no command, what `next.say` says, e.g. commit and push). If `next.confirm` is true, ask the user first (show `next.say`); it connects billing or edits their files.
 - `verdict: "BLOCKED"`: tell the user `next.say` and stop; retrying won't help.
 
-Trial accounts (never paid) run 20 medium and 10 large runner jobs in all (across the account's organizations), plus small runners with no count, up to 8 vCPU at a time; `trial.jobsLeft` in `lizard gha --json` says how many are left. Once a size's jobs are used up, jobs of that size are skipped and `lizard gha migrate` picks a smaller runner, until the user starts Pro (`lizard billing start`) or adds credit. Pro ($19/month and up) has no job limits.
+Trial accounts (never paid) run 20 medium and 10 large runner jobs in all (across the account's organizations), plus small runners with no count, up to 60 vCPU at a time; `trial.jobsLeft` in `lizard gha --json` says how many are left. Once a size's jobs are used up, jobs of that size are skipped and `lizard gha migrate` picks a smaller runner, until the user starts Pro (`lizard billing start`) or adds credit. Pro ($19/month and up) has no job limits.
 
 Migrating is just a YAML edit in the user's checkout: the CLI never opens a pull request or merges anything. Two ways, both fine:
 
@@ -311,7 +311,7 @@ Skip command-by-command transcripts unless they explain a failure.
 
 ```sh
 lizard support open "sandbox create in eu-west-lim-a returns 500" --expected "sandbox running" --actual "500 internal error, 3 tries since 17:40" --sandbox <id> --json
-lizard support open "need 100 vCPU of sandboxes for a batch job next week; Pro allows 40" --type limits --json
+lizard support open "need 100 vCPU of sandboxes for a batch job next week; Pro allows 60" --type limits --json
 lizard support list --json                       # tickets, status, unread replies
 lizard support show T-1043 --json                # the whole thread; marks replies read
 lizard support reply T-1043 "request id r_8f2…, still failing at 18:05" --json
@@ -352,9 +352,9 @@ period. Pro 25x was called Pro 20x until 2026-12-16; `20x` still picks it.
 `lizard billing --json` shows `tier` (`pro`, `pro_99`, `pro_199` or `pro_499`)
 and `pendingTier`. Sandbox limits count vCPU of running sandboxes (Mini 1, Small 2,
 Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's
-workspaces: Pro runs 40 vCPU, Pro 5x 220, Pro 10x 440, Pro 25x 1,200. Nano have
+workspaces: Pro runs 60 vCPU, Pro 5x 330, Pro 10x 660, Pro 25x 1,800. Nano have
 their own count: Pro runs 100 Nano at once, Pro 5x 500, Pro 10x 1,000, Pro 25x
-2,500. A mix splits the plan: on Pro, 50 Nano use half of it and leave 20 vCPU. The
+2,500. A mix splits the plan: on Pro, 50 Nano use half of it and leave 30 vCPU. The
 trial runs 1 Small, 2 Mini and 2 Nano at a time. Sandbox starts are limited only on
 the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x, Pro 10x and Pro 25x
 have unlimited starts. Trial

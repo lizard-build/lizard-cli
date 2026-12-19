@@ -76,10 +76,10 @@ const paid: Subscription = {
 };
 
 const tiers: TierOption[] = [
-  { tier: "pro", priceCents: 1900, includedCents: 1900, sandboxVcpu: 40, trial: true, available: true },
-  { tier: "pro_99", priceCents: 9900, includedCents: 9900, sandboxVcpu: 220, trial: false, available: true },
-  { tier: "pro_199", priceCents: 19900, includedCents: 19900, sandboxVcpu: 440, trial: false, available: true },
-  { tier: "pro_499", priceCents: 49900, includedCents: 49900, sandboxVcpu: 1200, trial: false, available: true },
+  { tier: "pro", priceCents: 1900, includedCents: 1900, sandboxVcpu: 60, trial: true, available: true },
+  { tier: "pro_99", priceCents: 9900, includedCents: 9900, sandboxVcpu: 330, trial: false, available: true },
+  { tier: "pro_199", priceCents: 19900, includedCents: 19900, sandboxVcpu: 660, trial: false, available: true },
+  { tier: "pro_499", priceCents: 49900, includedCents: 49900, sandboxVcpu: 1800, trial: false, available: true },
 ];
 
 const none: Subscription = {
@@ -164,7 +164,7 @@ describe("lizard billing (status)", () => {
     routes({
       "GET /api/billing/subscription": () => reply(200, {
         ...paid, tier: "pro_499", pendingTier: "pro_99", priceCents: 49900, includedCents: 49900, tiers,
-        limits: { tier: "pro_499", replicasPerApp: 5, sandboxVcpu: 1200, maxSandboxCpus: 8 },
+        limits: { tier: "pro_499", replicasPerApp: 5, sandboxVcpu: 1800, maxSandboxCpus: 8 },
       }),
     });
     await run(["billing"]);
@@ -172,20 +172,20 @@ describe("lizard billing (status)", () => {
     expect(text).toContain("Pro 25x  active");
     expect(text).toContain("$499/month");
     expect(text).toMatch(/Next period: moves to Pro 5x on \w{3} \d+, \d{4}\. Run lizard billing tier 25x to stay on Pro 25x\./);
-    expect(text).toContain("Sandboxes: up to 1,200 vCPU at once");
+    expect(text).toContain("Sandboxes: up to 1,800 vCPU at once");
   });
 
   test("Pro 10x shows its name, price and vCPU limit, and a pending move down names it", async () => {
     routes({
       "GET /api/billing/subscription": () => reply(200, {
         ...paid, tier: "pro_199", pendingTier: null, priceCents: 19900, includedCents: 19900, tiers,
-        limits: { tier: "pro_199", replicasPerApp: 5, sandboxVcpu: 440, maxSandboxCpus: 16 },
+        limits: { tier: "pro_199", replicasPerApp: 5, sandboxVcpu: 660, maxSandboxCpus: 16 },
       }),
     });
     await run(["billing"]);
     expect(out()).toContain("Pro 10x  active");
     expect(out()).toContain("$199/month");
-    expect(out()).toContain("Sandboxes: up to 440 vCPU at once");
+    expect(out()).toContain("Sandboxes: up to 660 vCPU at once");
 
     stdout = [];
     routes({ "GET /api/billing/subscription": () => reply(200, { ...paid, tier: "pro_499", pendingTier: "pro_199", tiers }) });
