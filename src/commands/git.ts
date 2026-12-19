@@ -105,22 +105,35 @@ export function registerGit(program: Command) {
       const serviceId = svc.id;
       const serviceName = svc.name ?? serviceArg;
 
+      // The newest build before the switch, so the wait below never picks it up.
+      const before = await api.get<{ builds?: Array<{ id: string }> }>(`/api/apps/${serviceId}`).catch(() => null);
+      const previousBuildId = before?.builds?.[0]?.id ?? null;
+
       // Patch the branch
       const spinner = ora(`Switching ${chalk.bold(serviceName)} to branch ${chalk.cyan(branch)}...`).start();
-      await api.post(withScope(`/api/projects/${projectId}/config:apply`, scope), {
-        services: [{ name: serviceName, branch }],
-      });
+      const applied = await api.post<{ services?: Array<{ id: string; status?: string; deletedAt?: unknown }> }>(
+        withScope(`/api/projects/${projectId}/config:apply`, scope),
+        { services: [{ name: serviceName, branch }] },
+      );
       spinner.succeed(`Branch set to ${chalk.cyan(branch)}`);
 
-      // Trigger redeploy — the endpoint returns the freshly created Build
-      // record; using its id avoids racing against a previous build.
-      const deploySpinner = ora("Starting redeploy...").start();
-      const build = await api.post<{ id?: string }>(
-        withScope(`/api/apps/${serviceId}/redeploy`, scope),
-        undefined,
-        { "X-Deploy-Source": "cli" },
-      );
-      deploySpinner.stop();
+      // config:apply with a branch already rebuilds a running service. A second
+      // redeploy would start another build and cancel that one, so only ask for
+      // it when the apply did not start one (a stopped or crashed service).
+      const after = applied?.services?.find((s) => s.id === serviceId);
+      const applyStartedBuild = after?.status === "running" && !after.deletedAt;
+      let build: { id?: string } | undefined;
+      if (!applyStartedBuild) {
+        // Trigger redeploy — the endpoint returns the freshly created Build
+        // record; using its id avoids racing against a previous build.
+        const deploySpinner = ora("Starting redeploy...").start();
+        build = await api.post<{ id?: string }>(
+          withScope(`/api/apps/${serviceId}/redeploy`, scope),
+          undefined,
+          { "X-Deploy-Source": "cli" },
+        );
+        deploySpinner.stop();
+      }
 
       if (opts.detach || isJSONMode()) {
         if (isJSONMode()) printJSON({ id: serviceId, buildId: build?.id, branch, status: "deploying" });
@@ -131,13 +144,13 @@ export function registerGit(program: Command) {
       info(`Redeploying ${chalk.bold(serviceName)} on ${chalk.cyan(branch)}...`);
 
       let buildId: string | null = build?.id ?? null;
-      // Fallback for older servers that respond without a Build record.
+      // The build config:apply started, or older servers that respond without a Build record.
       for (let i = 0; !buildId && i < 30; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         try {
           const app = await api.get<{ builds?: Array<{ id: string; status: string }> }>(`/api/apps/${serviceId}`);
           const latest = app.builds?.[0];
-          if (latest && ["building", "deploying", "running", "failed"].includes(latest.status)) {
+          if (latest && latest.id !== previousBuildId && ["building", "deploying", "running", "failed"].includes(latest.status)) {
             buildId = latest.id;
             break;
           }

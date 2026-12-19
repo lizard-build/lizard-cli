@@ -112,7 +112,7 @@ lizard sandbox rm <id>                                    # delete it now (alias
 `lizard sandbox list --json` shows the project's sandboxes; `--all` shows every one you have.
 
 - **Templates:** `base` (default, Python 3.11 on Alpine Linux), `interpreter` (Python with numpy, pandas, matplotlib and scipy, plus Node 22), `codex`, `claude`, `opencode`, `pi`, `prime` (one coding agent each), `desktop` (graphical desktop with Chromium).
-- **Sizes:** `-s nano|mini|small|medium|large|big`, $0.00405 / $0.0081 / $0.0162 / $0.0324 (default) / $0.0648 / $0.1296 per hour, billed per second while it runs. A paused sandbox costs $0.14 per GB-month of used disk until it is resumed or deleted, and so does a snapshot until it is deleted. Nano (0.5 vCPU / 1 GB: one CPU held to half a core) works only with the `base`, `claude` and `codex` templates, Mini (1 vCPU / 2 GB) only with `base`, `claude`, `codex` and `interpreter`; another template answers 400 `SANDBOX_SIZE_NOT_ALLOWED`. The Pro trial runs 1 Small, 2 Mini and 2 Nano at a time, in US regions only (no size = small); Big (16 vCPU / 32 GB / 120 GB disk) starts from the `base`, `claude`, `codex`, `interpreter` and `desktop` templates and needs a paid account. Medium, Large and Big unlock after the first payment. Until then Medium answers 403 `TRIAL_SANDBOX_SIZE`, Large or Big 403 `SANDBOX_SIZE_NOT_ALLOWED` (over the trial's 4 vCPU per sandbox), another region 403 `TRIAL_SANDBOX_REGION`, and a second Small or a third Mini or Nano 403 `TRIAL_SIZE_RUNNING` (pause or delete one). A trial sandbox lives 1 hour at most, then it is deleted: no `--timeout` (or `0`) gets 1 hour, a longer one answers 403 `TRIAL_SANDBOX_LIFETIME`, and `lizard sandbox timeout` cannot extend it past 1 hour from its creation.
+- **Sizes:** `-s nano|mini|small|medium|large|big`, $0.00405 / $0.0081 / $0.0162 / $0.0324 (default) / $0.0648 / $0.1296 per hour, billed per second while it runs. A paused sandbox costs $0.14 per GB-month of used disk until it is resumed or deleted, and so does a snapshot until it is deleted. Nano (0.5 vCPU / 1 GB: one CPU held to half a core) works only with the `base`, `claude` and `codex` templates, Mini (1 vCPU / 2 GB) only with `base`, `claude`, `codex` and `interpreter`; another template answers 400 `SANDBOX_SIZE_NOT_ALLOWED`. The Pro trial runs 1 Small, 2 Mini and 2 Nano at a time, in US regions only (no size = small); Big (16 vCPU / 32 GB / 120 GB disk) starts from the `base`, `claude`, `codex`, `interpreter` and `desktop` templates and needs a paid account. Medium, Large and Big unlock after the first payment. Until then Medium answers 403 `TRIAL_SANDBOX_SIZE`, Large or Big 403 `SANDBOX_SIZE_NOT_ALLOWED` (over the trial's 4 vCPU per sandbox), another region 403 `TRIAL_SANDBOX_REGION`, and a second Small or a third Mini or Nano 403 `TRIAL_SIZE_RUNNING` (pause or delete one). A trial sandbox lives 1 hour at most, then it is deleted: without `--timeout` it gets the usual 5 minutes, `--timeout 0` gets 1 hour, a longer one answers 403 `TRIAL_SANDBOX_LIFETIME`, and `lizard sandbox timeout` cannot extend it past 1 hour from its creation.
 - **Region:** `us-east-1` unless `--region` names another (`lizard regions`). With `--volume` or `--snapshot` the sandbox starts in their region.
 - **Lifetime:** 5 minutes by default, then the sandbox is deleted with its files. `--timeout 0` at create means no limit; `lizard sandbox timeout <id> <ms>` sets a new lifetime from now. Commands do not reset it.
 - **Commands:** `exec <id> -- <cmd> [args…]` passes each argument as one word, so a whole shell line in one quoted string fails with `not found`: wrap it, `-- sh -c 'cd /workspace && npm test'`. Each call is a new process that starts in `/root`, gives up after 150 seconds (exit `4`, `EXEC_TIMEOUT`; the command may still be running) and keeps at most 512 KB of output. Run longer jobs in the background and poll a log: `-- sh -c 'cd /workspace && nohup npm run build > build.log 2>&1 &'`, then `-- tail -n 50 /workspace/build.log`. `ssh` needs a real terminal: from an agent, use `exec`.
@@ -346,17 +346,20 @@ until Pro starts. Data is kept. Promo codes work only before the first payment.
 Pro 5x ($99/month, $99 of usage), Pro 10x ($199/month, $199) and Pro 25x
 ($499/month, $499) work the same way, run more Sandboxes at once and allow sandbox
 volumes up to 1 TB. They have no trial: `lizard billing start --tier 10x` charges today. A
-paid subscription changes tier with `lizard billing tier <pro|5x|10x|25x>`: up is
-charged now, prorated, and the new limits apply at once; down starts with the next
-period. Pro 25x was called Pro 20x until 2026-12-16; `20x` still picks it.
+paid subscription changes tier with `lizard billing tier <pro|5x|10x|25x>`: up starts
+a new month that day at the full new price, less the old month's unused included
+usage, plus its unbilled overage, and the new limits apply at once; the plan then
+renews on that day each month. Down starts with the next period. Pro 25x was
+called Pro 20x until 2026-12-16; `20x` still picks it.
 `lizard billing --json` shows `tier` (`pro`, `pro_99`, `pro_199` or `pro_499`)
 and `pendingTier`. Sandbox limits count vCPU of running sandboxes (Mini 1, Small 2,
 Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's
 workspaces: Pro runs 40 vCPU, Pro 5x 220, Pro 10x 440, Pro 25x 1,200. Nano have
 their own count: Pro runs 100 Nano at once, Pro 5x 500, Pro 10x 1,000, Pro 25x
 2,500. A mix splits the plan: on Pro, 50 Nano use half of it and leave 20 vCPU. The
-trial runs 1 Small, 2 Mini and 2 Nano at a time. Sandbox starts are limited only on
-the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x, Pro 10x and Pro 25x
+trial runs 1 Small, 2 Mini and 2 Nano at a time. The trial also limits sandbox starts
+(6 a minute, 30 an hour, 100 a day). The trial and Pro also have a guard of 120
+creates a minute per user (counted on each API server); Pro 5x, Pro 10x and Pro 25x
 have unlimited starts. Trial
 accounts run 1 replica per app; after the first paid invoice, 5. Pro cards are changed or removed on the Billing page;
 `lizard billing payment-methods remove` works only for Enterprise accounts (Pro: 409 `CREDITS_NOT_AVAILABLE`).
@@ -385,9 +388,10 @@ vCPU of sandboxes at once, or too many starts per minute, hour or day, is HTTP 4
 not a billing problem. `SANDBOX_LIMIT_REACHED` has `unit: "vcpu"`, `limit`, `running` (vCPU in use)
 and `needed` (vCPU the new sandbox needs): pause or delete idle sandboxes, pick a
 smaller size, or ask the user about a higher Pro tier; if the task needs more than any tier
-gives, open a `lizard support open … --type limits` ticket. `SANDBOX_RATE_LIMITED` has
-`retryAfterS`: wait that long; on the trial, the first paid invoice lifts the start
-limits. A workspace can also have its own limits, set by its owner
+gives, open a `lizard support open … --type limits` ticket. `SANDBOX_RATE_LIMITED` with
+`retryAfterS` is the trial's start limit: wait that long, or the first paid invoice
+lifts it. Without `retryAfterS` it is the guard of 120 creates a minute: slow down
+and retry after a minute. A workspace can also have its own limits, set by its owner
 (`lizard workspace limits <ws>` shows them with current use): `WORKSPACE_SANDBOX_LIMIT`
 (sandboxes running at once: pause or delete one) and `WORKSPACE_USAGE_LIMIT` (its apps
 and databases use as much CPU or memory as allowed: deploys, restarts, scale-ups, new

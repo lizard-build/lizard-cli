@@ -508,7 +508,7 @@ export function registerBilling(program: Command) {
 
   cmd
     .command("tier <tier>")
-    .description("Move a paid Pro subscription to pro, 5x ($99/month), 10x ($199/month) or 25x ($499/month): up is charged now, prorated; down starts with the next period")
+    .description("Move a paid Pro subscription to pro, 5x ($99/month), 10x ($199/month) or 25x ($499/month): up starts a new month today at the full new price, less the unused included usage of this month, plus its unbilled overage; down starts with the next period")
     .option("-y, --yes", "Skip confirmation")
     .option("--no-open", "Print the payment link instead of opening a browser")
     .action(async (input: string, opts) => {
@@ -520,7 +520,7 @@ export function registerBilling(program: Command) {
         const question = tier === sub.tier
           ? `Stay on ${name}? The move to ${tierLabel(sub.pendingTier)} is cancelled.`
           : price(tier) > price(sub.tier)
-            ? `Move to ${name} now? We charge the prorated difference today, and your included usage and limits rise at once.`
+            ? `Move to ${name} now? A new month starts today: we charge the full ${name} price, less the unused included usage of this month, plus any usage above it not billed yet. The new limits apply at once, and your plan renews on this day each month.`
             : `Move to ${name} from the next period? Nothing is charged today.`;
         await confirmOrExit(question, opts.yes);
       }
@@ -533,7 +533,7 @@ export function registerBilling(program: Command) {
         console.log(`Your bank needs you to confirm the payment. You stay on ${tierLabel(sub.tier)} until you do:\n${chalk.cyan(out.invoiceUrl)}`);
         await openInBrowser(out.invoiceUrl, opts.open !== false);
       } else if (out.status === "upgraded") {
-        success(`You are on ${name} now. We charged the prorated difference, and this month's included usage rose by the same amount.`);
+        success(`You are on ${name} now. A new month started today: we charged the full ${name} price, less the unused included usage of the old month, plus its unbilled overage. Your plan renews on this day each month.`);
       } else if (out.status === "scheduled") {
         const when = out.effectiveAt ? `on ${fmtDate(out.effectiveAt)}` : "with the next period";
         success(`${name} starts ${when}. Until then you keep ${tierLabel(sub.tier)}.`);
