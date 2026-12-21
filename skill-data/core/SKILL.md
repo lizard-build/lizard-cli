@@ -134,13 +134,18 @@ A cloud browser in its own sandbox: drive it over CDP from your code and watch o
 lizard browser create --country us --profile new --json  # answers once it runs (10-20 s): id, cdpUrl, liveUrl, profileName, proxy
 lizard browser cdp <id>                                   # only the CDP URL (wss://...), for scripts: $(lizard browser cdp <id>)
 lizard browser open <id>                                  # the live view in the user's web browser (prints the URL without a display)
-lizard browser list --json                                # id, status, profile, proxy, country, size; no URLs
+lizard browser list --json                                # id, status, profile, proxy, country, size, metadata, browserCost; no URLs
 lizard browser stop <id>                                  # stops it; its profile is saved first (~10 s)
 ```
 
+- **Labels and retries:** `create --label job=crawl-42` (repeatable, up to 10) and `list --label job` / `--label job=crawl-42` (all must match), `list --status running|stopped|all`, `--limit 1-100`, `--all` follows every page (JSON has `nextCursor`; pass it back with `--cursor`). `create --idempotency-key <key>`: a retry with the same key within 24 h answers the first launch's browser instead of starting a second.
+- **Proxy while it runs:** `lizard browser proxy <id>` shows the mode, proxy and the exit IP; change it with exactly one of `--rotate` (a new residential IP, same country), `--country <cc>`, `--direct`, `--custom <url>`.
+- **Files:** `lizard browser downloads <id>` lists what it downloaded; `lizard browser download <id> <name> [-o path|-]` saves one (up to 15 MB). `lizard browser upload <id> <file>` (up to 25 MB) prints the file's path inside the browser, for a file input (`setInputFiles`).
+- **Limits:** `lizard browser limits` shows the running browsers and the account limit they count toward (running sandboxes, or vCPU). `get --json` also has `durationSeconds` and `browserCost` (USD so far).
+
 - **Options:** `--country <cc>` goes out through a Lizard residential proxy in that country (`lizard browser countries` lists them and the price per GB); `--proxy http://user:pass@host:port` (or `https://`, `socks5://`) through your own; not both. `--size small|medium|large` (default medium), `--timeout 60m|2h|0` (default 60 min, 0 = no limit, at most 7d), `--viewport 1920x1080`, `--no-captchas` (captchas are solved automatically by default).
-- **Profiles** keep logins, cookies and the fingerprint between launches (1 GB each): `--profile new` makes one with a random name (e.g. `calm-otter`), `--profile <name|id>` reuses one. A profile is used by one browser at a time (409 `PROFILE_IN_USE`: stop the other first). `lizard browser profile create [name]`, `profile list` (or `lizard browser profiles`), `profile rename <ref> <new-name>`, `profile delete <ref>`. Names are per project: the linked project, `--project`, else the default project.
-- `cdpUrl` and `liveUrl` carry an access token: treat them like passwords, and do not paste them into logs or shared places. Only `create`, `get`, `cdp` and `open` print them.
+- **Profiles** keep logins, cookies and the fingerprint between launches (1 GB each): `--profile new` makes one with a random name (e.g. `calm-otter`), `--profile <name|id>` reuses one. A profile is used by one browser at a time (409 `PROFILE_IN_USE`: stop the other first). `lizard browser profile create [name]`, `profile list [--query text]` (or `lizard browser profiles`), `profile rename <ref> <new-name>`, `profile delete <ref>`. Names are per project: the linked project, `--project`, else the default project.
+- `cdpUrl`, `liveUrl` and `desktopUrl` carry an access token: treat them like passwords, and do not paste them into logs or shared places. Only `create`, `get`, `cdp` and `open` print them.
 
 ## Deploys
 

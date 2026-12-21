@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Command } from "commander";
-import { registerBrowser, browserCreateBody, parseBrowserTimeout, parseViewport, type Browser } from "../../src/commands/browser.js";
+import {
+  registerBrowser, browserCreateBody, parseBrowserTimeout, parseViewport, parseLabels, parseLabelFilters, browserListPath,
+  listPage, allPages, proxyChangeBody, downloadTarget, type Browser,
+} from "../../src/commands/browser.js";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { setAccessToken, setBaseURL } from "../../src/lib/api.js";
 import { setJSONMode } from "../../src/lib/format.js";
 import { getProjectLink } from "../../src/lib/config.js";
@@ -41,6 +47,7 @@ function calls() {
     key: `${init?.method ?? "GET"} ${new URL(url).pathname}${new URL(url).search}`,
     body: init?.body ? JSON.parse(init.body as string) : undefined,
     auth: (init?.headers as Record<string, string> | undefined)?.Authorization,
+    headers: (init?.headers as Record<string, string> | undefined) ?? {},
   }));
 }
 
@@ -52,11 +59,12 @@ function run(args: string[]) {
 
 const CDP = "wss://sbx1-9222.sandbox.us-east-1.onlizard.com/devtools/browser?lizard_token=SECRETCDP";
 const LIVE = "https://sbx1-6080.sandbox.us-east-1.onlizard.com/?lizard_token=SECRETLIVE";
+const DESKTOP = "https://sbx1-6080.sandbox.us-east-1.onlizard.com/vnc.html?lizard_token=SECRETDESK";
 
 const running: Browser = {
   id: "sbx1", status: "running", region: "us-east-1", size: "medium", country: "us", proxy: "lizard:us:abc123",
   profileId: "bprof_abc", profileName: "calm-otter", solveCaptchas: true, viewport: { width: 1920, height: 1080 },
-  cdpUrl: CDP, liveUrl: LIVE, createdAt: new Date().toISOString(), stoppedAt: null,
+  cdpUrl: CDP, liveUrl: LIVE, desktopUrl: DESKTOP, metadata: { job: "crawl-42" }, durationSeconds: 125, browserCost: 0.0011, createdAt: new Date().toISOString(), stoppedAt: null,
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(), pricePerHour: 0.0324,
 };
 
@@ -285,5 +293,196 @@ describe("lizard browser profile", () => {
   test("a bare 404 on profiles also says Browsers are off", async () => {
     routes({ "GET /api/browser-profiles": () => reply(404, { error: "Not found" }) });
     await expect(run(["profiles"])).rejects.toMatchObject({ code: "BROWSERS_NOT_ENABLED" });
+  });
+});
+
+describe("new Browsers API pieces: pure parts", () => {
+  test("--label k=v makes metadata; refuses a bare key, =, too many", () => {
+    expect(parseLabels(["job=crawl-42", "team=", "a=b=c"])).toEqual({ job: "crawl-42", team: "", a: "b=c" });
+    expect(() => parseLabels(["job"])).toThrow(/key=value/);
+    expect(() => parseLabels(["=x"])).toThrow(/1-64/);
+    expect(() => parseLabels(Array.from({ length: 11 }, (_, i) => `k${i}=v`))).toThrow(/at most 10/);
+    expect(browserCreateBody({ label: ["job=1"] })).toEqual({ metadata: { job: "1" } });
+  });
+  test("list filters: key or key=value, repeated metadata params", () => {
+    expect(parseLabelFilters(["job", "team=growth"])).toEqual(["job", "team=growth"]);
+    expect(() => parseLabelFilters(["=x"])).toThrow();
+    expect(browserListPath({})).toBe("/api/browsers");
+    expect(browserListPath({ projectId: "p1", status: "running", labels: ["job", "team=a b"], limit: 10, cursor: "abc" }))
+      .toBe("/api/browsers?projectId=p1&status=running&metadata=job&metadata=team%3Da+b&limit=10&cursor=abc");
+  });
+  test("listPage reads {browsers, nextCursor}, {browsers} and a bare array", () => {
+    expect(listPage([{ id: "a" }], "browsers")).toEqual({ items: [{ id: "a" }], nextCursor: null });
+    expect(listPage({ browsers: [{ id: "a" }] }, "browsers")).toEqual({ items: [{ id: "a" }], nextCursor: null });
+    expect(listPage({ profiles: [], nextCursor: "c1" }, "profiles")).toEqual({ items: [], nextCursor: "c1" });
+  });
+  test("allPages follows cursors and stops on a repeat", async () => {
+    const pages: Record<string, { items: number[]; nextCursor: string | null }> = {
+      "": { items: [1, 2], nextCursor: "c1" }, c1: { items: [3], nextCursor: "c2" }, c2: { items: [4], nextCursor: null },
+    };
+    expect(await allPages((c) => Promise.resolve(pages[c ?? ""]))).toEqual([1, 2, 3, 4]);
+    let n = 0;
+    expect(await allPages(() => Promise.resolve({ items: [n++], nextCursor: "same" }))).toEqual([0, 1]);
+  });
+  test("proxy flags: exactly one", () => {
+    expect(proxyChangeBody({})).toBeNull();
+    expect(proxyChangeBody({ rotate: true })).toEqual({ rotate: true });
+    expect(proxyChangeBody({ country: "DE" })).toEqual({ country: "de" });
+    expect(proxyChangeBody({ direct: true })).toEqual({ mode: "direct" });
+    expect(proxyChangeBody({ custom: "socks5://u:p@h:1" })).toEqual({ proxy: "socks5://u:p@h:1" });
+    expect(() => proxyChangeBody({ rotate: true, direct: true })).toThrow(/one of/);
+    expect(() => proxyChangeBody({ country: "deu" })).toThrow(/2-letter/);
+    expect(() => proxyChangeBody({ custom: "ftp://h" })).toThrow(/socks5/);
+  });
+  test("download target: the name here, -o file, -o folder; never a path from the name", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lzb-"));
+    expect(downloadTarget("report.pdf")).toBe("report.pdf");
+    expect(downloadTarget("../../etc/passwd")).toBe("passwd");
+    expect(downloadTarget("report.pdf", path.join(dir, "x.pdf"))).toBe(path.join(dir, "x.pdf"));
+    expect(downloadTarget("report.pdf", dir)).toBe(path.join(dir, "report.pdf"));
+    fs.rmSync(dir, { recursive: true });
+  });
+});
+
+describe("new Browsers API commands", () => {
+  test("create sends labels and the Idempotency-Key header", async () => {
+    routes({ "POST /api/browsers": () => reply(200, running) });
+    await run(["create", "--label", "job=crawl-42", "--label", "team=growth", "--idempotency-key", "crawl-42"]);
+    expect(calls()[0].body).toEqual({ metadata: { job: "crawl-42", team: "growth" } });
+    expect(calls()[0].headers["Idempotency-Key"]).toBe("crawl-42");
+    expect(err()).toContain("Labels: job=crawl-42");
+    expect(err()).toContain("Running for: 2 min, $0.0011 so far");
+  });
+
+  test("create without --idempotency-key sends no such header", async () => {
+    routes({ "POST /api/browsers": () => reply(201, running) });
+    await run(["create"]);
+    expect(calls()[0].headers).not.toHaveProperty("Idempotency-Key");
+  });
+
+  test("get shows the desktop URL next to the live view; not when there is no live view", async () => {
+    routes({ "GET /api/browsers/sbx1": () => reply(200, running) });
+    await run(["get", "sbx1"]);
+    expect(out()).toContain(`Desktop: ${DESKTOP}`);
+    stdout = [];
+    routes({ "GET /api/browsers/sbx1": () => reply(200, { ...running, liveUrl: null }) });
+    await run(["get", "sbx1"]);
+    expect(out()).not.toContain(DESKTOP);
+  });
+
+  test("list --status --label --limit sends the filters; never a URL, desktop included", async () => {
+    routes({ "GET /api/browsers?status=running&metadata=job&metadata=team%3Dgrowth&limit=5": () => reply(200, { browsers: [running], nextCursor: "CUR1" }) });
+    await run(["list", "--status", "running", "--label", "job", "--label", "team=growth", "--limit", "5"]);
+    expect(out()).toContain("job=crawl-42");
+    expect(out()).toContain("$0.0011");
+    expect(out() + err()).not.toContain("SECRET");
+    expect(err()).toContain("--cursor CUR1");
+    setJSONMode(true);
+    stdout = [];
+    await run(["list", "--status", "running", "--label", "job", "--label", "team=growth", "--limit", "5"]);
+    const json = JSON.parse(out());
+    expect(json.nextCursor).toBe("CUR1");
+    expect(json.browsers[0]).not.toHaveProperty("desktopUrl");
+    expect(out()).not.toContain("SECRET");
+  });
+
+  test("list --all follows nextCursor", async () => {
+    routes({
+      "GET /api/browsers": () => reply(200, { browsers: [running], nextCursor: "C1" }),
+      "GET /api/browsers?cursor=C1": () => reply(200, { browsers: [{ ...running, id: "sbx2" }], nextCursor: null }),
+    });
+    setJSONMode(true);
+    await run(["list", "--all"]);
+    expect(JSON.parse(out()).browsers.map((b: Browser) => b.id)).toEqual(["sbx1", "sbx2"]);
+  });
+
+  test("list --status refuses anything else", async () => {
+    await expect(run(["list", "--status", "paused"])).rejects.toThrow();
+  });
+
+  test("proxy shows mode, proxy and exit IP", async () => {
+    routes({ "GET /api/browsers/sbx1/proxy": () => reply(200, { mode: "lizard", country: "us", proxy: "lizard:us:abc", exitIp: "203.0.113.7" }) });
+    await run(["proxy", "sbx1"]);
+    expect(out()).toContain("Mode:    lizard (Lizard residential proxy in us)");
+    expect(out()).toContain("Exit IP: 203.0.113.7");
+  });
+
+  test("proxy --rotate PATCHes, then shows the new exit IP", async () => {
+    routes({
+      "PATCH /api/browsers/sbx1/proxy": () => reply(200, running),
+      "GET /api/browsers/sbx1/proxy": () => reply(200, { mode: "lizard", country: "us", proxy: "lizard:us:new", exitIp: "203.0.113.8" }),
+    });
+    setJSONMode(true);
+    await run(["proxy", "sbx1", "--rotate"]);
+    expect(calls().map((c) => c.key)).toEqual(["PATCH /api/browsers/sbx1/proxy", "GET /api/browsers/sbx1/proxy"]);
+    expect(calls()[0].body).toEqual({ rotate: true });
+    expect(JSON.parse(out())).toEqual({ id: "sbx1", mode: "lizard", country: "us", proxy: "lizard:us:new", exitIp: "203.0.113.8" });
+  });
+
+  test("proxy --direct / --custom / --country bodies; two at once is refused before any call", async () => {
+    routes({ "PATCH /api/browsers/sbx1/proxy": () => reply(200, running), "GET /api/browsers/sbx1/proxy": () => reply(200, { mode: "direct", country: null, proxy: null, exitIp: null }) });
+    await run(["proxy", "sbx1", "--direct"]);
+    await run(["proxy", "sbx1", "--custom", "http://u:p@h:8080"]);
+    await run(["proxy", "sbx1", "--country", "GB"]);
+    expect(calls().filter((c) => c.key.startsWith("PATCH")).map((c) => c.body)).toEqual([{ mode: "direct" }, { proxy: "http://u:p@h:8080" }, { country: "gb" }]);
+    fetchMock.mockClear();
+    await expect(run(["proxy", "sbx1", "--direct", "--rotate"])).rejects.toThrow(/one of/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("downloads lists files; download saves one", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lzb-"));
+    routes({
+      "GET /api/browsers/sbx1/downloads": () => reply(200, { files: [{ name: "report 1.pdf", size: 2048, modifiedAt: new Date().toISOString() }] }),
+      "GET /api/browsers/sbx1/downloads/report%201.pdf": () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "Content-Type": "application/octet-stream" } }),
+    });
+    await run(["downloads", "sbx1"]);
+    expect(out()).toContain("report 1.pdf");
+    expect(out()).toContain("2.0 KB");
+    await run(["download", "sbx1", "report 1.pdf", "-o", dir]);
+    expect([...fs.readFileSync(path.join(dir, "report 1.pdf"))]).toEqual([1, 2, 3]);
+    fs.rmSync(dir, { recursive: true });
+  });
+
+  test("download of a missing file is the server's 404 with its code", async () => {
+    routes({ "GET /api/browsers/sbx1/downloads/nope.pdf": () => reply(404, { code: "DOWNLOAD_NOT_FOUND", error: "No download named nope.pdf" }) });
+    await expect(run(["download", "sbx1", "nope.pdf"])).rejects.toMatchObject({ status: 404, code: "DOWNLOAD_NOT_FOUND" });
+  });
+
+  test("upload posts base64 and prints the path in the browser on stdout", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lzb-"));
+    const file = path.join(dir, "invoice.pdf");
+    fs.writeFileSync(file, "hello");
+    routes({ "POST /api/browsers/sbx1/files": () => reply(201, { path: "/root/Uploads/invoice.pdf", name: "invoice.pdf", size: 5 }) });
+    await run(["upload", "sbx1", file]);
+    expect(calls()[0].body).toEqual({ name: "invoice.pdf", content: Buffer.from("hello").toString("base64") });
+    expect(stdout[0]).toBe("/root/Uploads/invoice.pdf");
+    fs.rmSync(dir, { recursive: true });
+  });
+
+  test("limits: sandboxes or vCPU", async () => {
+    routes({ "GET /api/browsers/limits": () => reply(200, { running: 2, runningLimit: 20, unit: "sandboxes", vcpuLimit: null }) });
+    await run(["limits"]);
+    expect(out()).toContain("Running browsers: 2");
+    expect(out()).toContain("20 running sandboxes");
+    stdout = [];
+    routes({ "GET /api/browsers/limits": () => reply(200, { running: 1, runningLimit: null, unit: "vcpu", vcpuLimit: 60 }) });
+    await run(["limits"]);
+    expect(out()).toContain("60 vCPU");
+  });
+
+  test("profile list --query --limit, and --all follows cursors", async () => {
+    const profile = { id: "bprof_abc", name: "shop", projectId: "p1", region: "us-east-1", createdAt: new Date().toISOString(), lastUsedAt: null, inUseBy: null };
+    routes({
+      "GET /api/browser-profiles?query=sh&limit=1": () => reply(200, { profiles: [profile], nextCursor: "P1" }),
+      "GET /api/browser-profiles?query=sh&limit=1&cursor=P1": () => reply(200, { profiles: [{ ...profile, id: "bprof_def", name: "shop2" }], nextCursor: null }),
+    });
+    await run(["profile", "list", "--query", "sh", "--limit", "1"]);
+    expect(out()).toContain("shop");
+    expect(err()).toContain("--cursor P1");
+    setJSONMode(true);
+    stdout = [];
+    await run(["profiles", "-q", "sh", "--limit", "1", "--all"]);
+    expect(JSON.parse(out()).profiles.map((p: { name: string }) => p.name)).toEqual(["shop", "shop2"]);
   });
 });
