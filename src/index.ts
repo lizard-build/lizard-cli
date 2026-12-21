@@ -64,6 +64,7 @@ function addAgentsPointerToSubcommands(cmd: Command) {
 // Commands (alphabetical by command name)
 import { registerAdd } from "./commands/add.js";
 import { registerBilling } from "./commands/billing.js";
+import { registerBrowser } from "./commands/browser.js";
 import { registerConfig } from "./commands/config.js";
 import { registerDocs } from "./commands/docs.js";
 import { registerDomain } from "./commands/domain.js";
@@ -168,6 +169,7 @@ program.exitOverride();
 // Register all commands (alphabetical)
 registerAdd(program);
 registerBilling(program);
+registerBrowser(program);
 registerConfig(program);
 registerDocs(program);
 registerDomain(program);

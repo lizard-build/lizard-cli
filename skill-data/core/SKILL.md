@@ -126,6 +126,22 @@ lizard sandbox rm <id>                                    # delete it now (alias
 
 Everything else (files, coding agents, desktop, volumes, snapshots): `lizard skills get core --ref sandboxes --json`. From your own code: `--ref sdk`.
 
+## Browsers
+
+A cloud browser in its own sandbox: drive it over CDP from your code and watch or use it live in a web page. Not enabled for every account yet: an account without it gets exit code `3` and `error.code: "BROWSERS_NOT_ENABLED"` ("Browsers are not enabled for this account").
+
+```bash
+lizard browser create --country us --profile new --json  # answers once it runs (10-20 s): id, cdpUrl, liveUrl, profileName, proxy
+lizard browser cdp <id>                                   # only the CDP URL (wss://...), for scripts: $(lizard browser cdp <id>)
+lizard browser open <id>                                  # the live view in the user's web browser (prints the URL without a display)
+lizard browser list --json                                # id, status, profile, proxy, country, size; no URLs
+lizard browser stop <id>                                  # stops it; its profile is saved first (~10 s)
+```
+
+- **Options:** `--country <cc>` goes out through a Lizard residential proxy in that country (`lizard browser countries` lists them and the price per GB); `--proxy http://user:pass@host:port` (or `https://`, `socks5://`) through your own; not both. `--size small|medium|large` (default medium), `--timeout 60m|2h|0` (default 60 min, 0 = no limit, at most 7d), `--viewport 1920x1080`, `--no-captchas` (captchas are solved automatically by default).
+- **Profiles** keep logins, cookies and the fingerprint between launches (1 GB each): `--profile new` makes one with a random name (e.g. `calm-otter`), `--profile <name|id>` reuses one. A profile is used by one browser at a time (409 `PROFILE_IN_USE`: stop the other first). `lizard browser profile create [name]`, `profile list` (or `lizard browser profiles`), `profile rename <ref> <new-name>`, `profile delete <ref>`. Names are per project: the linked project, `--project`, else the default project.
+- `cdpUrl` and `liveUrl` carry an access token: treat them like passwords, and do not paste them into logs or shared places. Only `create`, `get`, `cdp` and `open` print them.
+
 ## Deploys
 
 When the user wants to deploy or set up something new, work out the right action from the folder before running anything:
