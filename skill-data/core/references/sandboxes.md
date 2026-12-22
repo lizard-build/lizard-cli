@@ -316,23 +316,29 @@ A volume attaches to one sandbox at a time (409 `Volume is already attached to a
 
 ## Shared volumes
 
-A shared volume is one disk that several running sandboxes of a project mount at the same time, read/write or read-only (API only for now; not yet available to every account):
+A shared volume is one disk that several running sandboxes of a project mount at the same time, read/write or read-only. It attaches to a sandbox that is already running, at any path. `us-east-1` only.
 
 ```
-POST   /api/shared-volumes                          {"projectId", "name", "sizeGb", "region"?}
-POST   /api/sandboxes/<id>/shared-volumes           {"volumeId", "path": "/mnt/team", "readOnly"?: true}
-GET    /api/sandboxes/<id>/shared-volumes
-DELETE /api/sandboxes/<id>/shared-volumes/<volumeId>    # unmounts (pending writes are saved first)
-DELETE /api/shared-volumes/<id>                     # refused while attached; deletes the data
+lizard shared-volume create team --size 20
+lizard shared-volume attach team <sandbox-id> --path /mnt/team [--read-only]
+lizard shared-volume list                    # and which sandboxes mount each one
+lizard shared-volume show team
+lizard shared-volume detach team <sandbox-id>   # unmounts (pending writes are saved first)
+lizard shared-volume rm team                 # refused while attached; deletes the data. Without a terminal it does not ask
 ```
 
+The same over HTTP: `POST /api/shared-volumes {"projectId", "name", "sizeGb", "region": "us-east-1"}`, `POST /api/sandboxes/<id>/shared-volumes {"volumeId", "path", "readOnly"?}`, `DELETE /api/sandboxes/<id>/shared-volumes/<volumeId>`, `DELETE /api/shared-volumes/<id>`. A sandbox's own key cannot create, delete, attach or detach (403 `SHARED_VOLUME_SANDBOX_KEY`).
+
+- **When to use which:** a shared volume for large files several sandboxes read, or to pass results between them. It is reached over the network: large files go at tens of MB/s, and many small files (`node_modules`, git checkouts, compiling) are many times slower than on the sandbox's own disk, so keep those local.
+- **Size and price:** 1 to 100 GB, fixed at create. The whole size is billed as storage from create to delete, used or not. Up to 20 volumes and 200 GB per account; 2 volumes and 10 GB before the first payment (409 `SHARED_VOLUME_LIMIT`).
+- **One copy, no backups:** keep nothing on it that cannot be made again. A sandbox snapshot does not include its files.
 - Changes made in one sandbox show in another when the file is opened again (close-to-open), not byte by byte as they happen. Use `flock` or `fcntl` locks to coordinate writers: they work across sandboxes. An exclusive lock needs the lock file open for writing, so write `( flock 9; your-command ) 9>>/mnt/team/.lock`: `flock /mnt/team/.lock your-command` opens it read-only and fails with `Bad file descriptor`.
 - Files keep their owners: `chown`, `tar -x` as root and Postgres data directories work as on a local disk. A new volume's top directory belongs to uid 1000 (`user`), so both root and `user` can write there. Setuid bits and device files on a shared volume have no effect in any sandbox.
 - **A full volume shows up at `fsync()` or `close()`, not at `write()`.** Writes are cached and sent later, so `write()` succeeds and `No space left on device` (`ENOSPC`) comes from the `fsync()` or `close()` that sends them; until then `ls -l` may even show the whole file. Check the result of `close()` (and `fsync()` where the data matters), or watch `df -h /mnt/team`; a program that ignores it loses the data that did not fit.
 - If the volume stops answering for about a minute, file operations on it fail with `Input/output error` instead of hanging; it recovers by itself when the volume is back.
 - Read-only is enforced on the volume's side: remounting it read-write in the sandbox does not make it writable.
-- The mount is the sandbox's own: its access works only from that sandbox. A pause ends it; after `sandbox resume` it is mounted again by itself, usually within a minute.
-- A sandbox and its shared volume must be in the same region (409 `SHARED_VOLUME_REGION`); for now also on the same server (409 `SHARED_VOLUME_NODE`).
+- The mount is the sandbox's own: its access works only from that sandbox. A pause ends it; after `sandbox resume` it is mounted again by itself, usually within seconds. Until then the path is an ordinary folder on the sandbox's own disk: wait for `mountpoint -q /mnt/team` before writing there.
+- A sandbox and its shared volume must be in the same region (409 `SHARED_VOLUME_REGION`). 409 `SHARED_VOLUME_NODE` means this sandbox's server cannot reach the volume: start a new sandbox and attach it there.
 
 ## Snapshots and pause/resume
 

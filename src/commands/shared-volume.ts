@@ -1,8 +1,10 @@
 import chalk from "chalk";
+import * as p from "@clack/prompts";
 import { Command } from "commander";
 import { api } from "../lib/api.js";
+import { DEFAULT_REGION } from "../lib/config.js";
 import { resolveProjectScope } from "../lib/resolve.js";
-import { success, isJSONMode, printJSON, table } from "../lib/format.js";
+import { success, isJSONMode, printJSON, table, isTTY } from "../lib/format.js";
 
 interface SharedVolumeAttachment {
   id: string;
@@ -61,12 +63,12 @@ export function registerSharedVolume(program: Command) {
     .description("Create a shared volume (its full size is billed as storage from now until it is deleted)")
     .requiredOption("--size <gb>", "Size in GB", sizeGb)
     .option("-p, --project <id>", "Project name, slug, or ID")
-    .option("--region <region>", "Region (default: the one serving you)")
+    .option("--region <region>", "Region; must match the sandboxes that mount it", DEFAULT_REGION)
     .action(async (name: string, opts) => {
       if (!NAME_RE.test(name)) throw new Error("Name: lowercase letters, digits and dashes, starting with a letter or digit (at most 63).");
       const { projectId } = await resolveProjectScope(opts.project);
       const v = await api.post<SharedVolume>("/api/shared-volumes", {
-        projectId, name, sizeGb: opts.size, ...(opts.region ? { region: opts.region } : {}),
+        projectId, name, sizeGb: opts.size, region: opts.region,
       });
       if (isJSONMode()) return printJSON(v);
       success(`Shared volume ${v.name} created (${v.sizeGb} GB, ${v.region}, ${v.id})`);
@@ -109,9 +111,18 @@ export function registerSharedVolume(program: Command) {
     .alias("delete")
     .description("Delete a shared volume and all its data (detach it from every sandbox first)")
     .option("-p, --project <id>", "Project name, slug, or ID")
+    .option("-y, --yes", "Skip confirmation")
     .action(async (nameOrId: string, opts) => {
       const { projectId } = await resolveProjectScope(opts.project);
       const v = await resolveSharedVolume(projectId, nameOrId);
+      const a = v.attachments ?? [];
+      if (a.length) {
+        throw new Error(`Shared volume "${v.name}" is mounted in ${a.map((x) => x.sandboxId).join(", ")}. Detach it first: lizard shared-volume detach ${v.name} <sandbox-id>`);
+      }
+      if (!opts.yes && isTTY() && !isJSONMode()) {
+        const ok = await p.confirm({ message: `Delete shared volume ${chalk.bold(v.name)} and all its files? This cannot be undone.`, initialValue: false });
+        if (p.isCancel(ok) || !ok) process.exit(5);
+      }
       const r = await api.delete<{ deleted: string }>(`/api/shared-volumes/${v.id}`);
       if (isJSONMode()) return printJSON(r);
       success(`Shared volume ${v.name} deleted`);
