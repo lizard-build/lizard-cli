@@ -123,8 +123,9 @@ lizard sandbox rm <id>                                    # delete it now (alias
 - **Network:** outbound internet works (mail ports are blocked), but Lizard's own hosts answer only on ports 80 and 443, so a managed Postgres or Redis URL cannot be reached from a sandbox. Work with those databases from a deployed service, or from the user's machine with `lizard run --service postgres -- <cmd>`.
 - **Proxy:** `lizard sandbox create --proxy http://user:pass@host:port` (or `socks5://…`), or `lizard sandbox proxy <id> <url>` on a running sandbox, sends all of its internet traffic through your own proxy (any supplier, e.g. residential); nothing inside needs setting up and nothing can bypass it. `lizard sandbox proxy <id> --off` goes direct again. A dead proxy or wrong password makes connections fail, never go direct. Only TCP: DNS and QUIC go out directly. Details: `lizard sandbox proxy --help`.
 - **Agents in a sandbox:** `lizard sandbox create -t codex --timeout 3600000`, then `lizard sandbox prompt <id> "task" --json`. Give it a real lifetime: at 5 minutes the sandbox and the agent are deleted mid-task.
+- **Browsers:** `lizard browser launch --json` starts Chrome in the cloud and gives `cdpUrl` for Playwright, Puppeteer or any CDP client, with saved profiles and residential proxies. Not on every account yet. Read `--ref sandboxes`, section Browsers, first.
 
-Everything else (files, coding agents, desktop, volumes, snapshots): `lizard skills get core --ref sandboxes --json`. From your own code: `--ref sdk`.
+Everything else (files, coding agents, desktop, browsers, volumes, snapshots): `lizard skills get core --ref sandboxes --json`. From your own code: `--ref sdk`.
 
 ## Deploys
 

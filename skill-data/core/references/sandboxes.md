@@ -16,6 +16,7 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 - [Schedules (wake, run, sleep)](#schedules-wake-run-sleep)
 - [Environments (what a new sandbox starts with)](#environments-what-a-new-sandbox-starts-with)
 - [Desktop (computer use)](#desktop-computer-use)
+- [Browsers](#browsers)
 - [Volumes](#volumes)
 - [Shared volumes](#shared-volumes)
 - [Snapshots and pause/resume](#snapshots-and-pauseresume)
@@ -295,6 +296,37 @@ lizard sandbox exec <id> -- lizard-desktop screenshot --path   # writes the PNG 
 ```
 
 `lizard-desktop screenshot` prints the PNG as base64 wrapped at 76 columns; the `grep` keeps only those lines (in a terminal it drops the `$ <cmd>` header `sandbox exec` prints). Use `--path` to save the PNG, then download that path with `lizard sandbox files get <id> <remote-path> screen.png`. `files put` and `files get` preserve binary files.
+
+## Browsers
+
+Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not every account has them yet: without them every command answers `BROWSERS_NOT_AVAILABLE`.
+
+```
+lizard browser launch --json                              # `cdpUrl` in the answer; takes 10 to 20 s
+lizard browser launch --country us --profile new --json   # residential proxy in the US, a new saved profile
+lizard browser launch --country de --city Berlin          # one city (`lizard browser cities de`)
+lizard browser launch --proxy http://user:pass@host:port  # your own proxy instead
+lizard browser list --status running
+lizard browser show <id>                                  # URLs, cost so far, proxy traffic
+lizard browser proxy <id>                                 # how it goes out and its IP; --rotate, --country, --url, --direct change it
+lizard browser stop <id>                                  # saves the profile, then stops
+lizard browser profile list                               # create, rename, delete too
+```
+
+Connect Playwright and use the browser's own context, which holds the profile's logins; one made with `newContext()` starts empty and is not saved:
+
+```ts
+const chrome = await chromium.connectOverCDP(cdpUrl)
+const context = chrome.contexts()[0]
+const page = context.pages()[0] ?? await context.newPage()
+```
+
+- `chrome.close()` only disconnects. The browser is billed until `lizard browser stop` or its time limit (`--timeout`, 1 hour by default, `0` = none). Always stop it when the task ends.
+- Prices are those of a sandbox of the same size (`-s small|medium|large`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
+- `--profile <name>` needs a profile that exists; `new` makes one with a random name. One running browser can use a profile at a time (`PROFILE_IN_USE`).
+- `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls or watches the browser. Keep them out of logs, issues and chat.
+- CAPTCHAs are solved automatically unless you pass `--no-captcha`.
+- A browser's id is also a sandbox id: `lizard sandbox files get <id> /root/Downloads/<file> <file>` fetches a download.
 
 ## Volumes
 
