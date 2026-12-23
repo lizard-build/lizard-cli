@@ -175,11 +175,11 @@ it back to sleep. You pay only while it is awake; files in `/workspace` carry ov
 
 ```bash
 # A schedule is set when the sandbox is created (an existing sandbox takes no new one):
-lizard sandbox create --timeout 0 --every 10m --command "python3 /workspace/job.py"
-lizard sandbox create -t claude --timeout 0 --every 5m --prompt "Continue the research in /workspace/research; append findings to notes.md"
-lizard sandbox create --timeout 0 --daily-at 09:00 --weekdays --tz Europe/Berlin --command "./report.sh"
-lizard sandbox create --timeout 0 --cron "0 */6 * * *" --command "./sync.sh"
-lizard sandbox create -e staging --timeout 0 --every 1h --command "./check.sh"   # with an environment's variables
+lizard sandbox create --every 10m --command "python3 /workspace/job.py"
+lizard sandbox create -t claude --every 5m --prompt "Continue the research in /workspace/research; append findings to notes.md"
+lizard sandbox create --daily-at 09:00 --weekdays --tz Europe/Berlin --command "./report.sh"
+lizard sandbox create --cron "0 */6 * * *" --command "./sync.sh"
+lizard sandbox create -e staging --every 1h --command "./check.sh"   # with an environment's variables
 lizard sandbox schedule <id> --every 10m --command "..."   # only in the sandbox's first 15 minutes
 lizard sandbox schedules [<id>]                 # list, with next and last run
 lizard sandbox schedule-show <sch_id>           # one schedule, with the full prompt or command
@@ -220,7 +220,11 @@ lizard sandbox unschedule <sch_id>
   (`SCHEDULE_CREATOR_ONLY`); anyone in the project may switch it off, rename or delete it.
 - At most 50 schedules per account (`SCHEDULE_LIMIT`); the last 200 runs of each are kept. Not on
   every account yet: `SCHEDULES_NOT_ENABLED`.
-- Keep the sandbox from expiring: create it with `--timeout 0`.
+- With a schedule and no `--timeout`, create pauses the sandbox 5 minutes after it starts instead of
+  deleting it, and it sleeps between runs (as `--on-timeout pause`). `--timeout 0` keeps it running,
+  and billed, all the time: a run puts back to sleep only a sandbox it woke. On the Pro trial it is
+  deleted after 1 hour, schedule included.
+- `sandbox schedule <id>` does not change the lifetime: create that sandbox with `--on-timeout pause`.
 
 ## Environments (what a new sandbox starts with)
 

@@ -239,15 +239,20 @@ export function registerSandbox(program: Command) {
     .option("-e, --environment <name>", "Start with this sandbox environment of the project (Sandboxes → Environment): `default` for the project's own variables, agent instructions and GitHub access, or a named one. Without -e the sandbox starts with none of them"))
     .addHelpText("after", `
 A schedule is set here, when the sandbox is created:
-  lizard sandbox create --timeout 0 --every 10m --command "python3 /workspace/job.py"
-  lizard sandbox create -t claude --timeout 0 --cron "0 9 * * mon-fri" --tz Europe/Berlin --prompt "Write today's report to /workspace/report.md"
+  lizard sandbox create --every 10m --command "python3 /workspace/job.py"
+  lizard sandbox create -t claude --cron "0 9 * * mon-fri" --tz Europe/Berlin --prompt "Write today's report to /workspace/report.md"
 Each run wakes the sandbox, runs the command or prompt, and puts it back to sleep (files only).
+With no --timeout the sandbox is paused, not deleted, 5 minutes after it starts, and sleeps
+between runs. --timeout 0 keeps it running, and billed, all the time.
 A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, prime).`)
     .action(async (opts, cmd: Command) => {
       const scheduleBody = createScheduleBody(opts);
-      // A scheduled sandbox must outlive its first run: the default 5-minute lifetime deletes it
-      // (and its schedule) before an --every 10m run is due. With no --timeout, it never expires.
-      if (scheduleBody && cmd.getOptionValueSource("timeout") === "default") opts.timeout = 0;
+      // The default 5-minute lifetime would delete a scheduled sandbox, and its schedule, before an
+      // --every 10m run is due. It is paused then instead: the platform puts back to sleep only a
+      // sandbox a run woke, so one with no lifetime (--timeout 0) would stay awake, and bill, for good.
+      const pauseByDefault = !!scheduleBody && cmd.getOptionValueSource("timeout") === "default" && !opts.onTimeout;
+      if (pauseByDefault) opts.onTimeout = "pause";
+      let trialLifetime = false;
       // A prompt schedule with no --agent runs the agent the sandbox's template ships, not the
       // platform's default (codex), which a claude or pi sandbox does not have.
       if (scheduleBody?.prompt && !scheduleBody.agent && !opts.snapshot && ["claude", "codex", "opencode", "pi", "prime"].includes(opts.template)) {
@@ -343,7 +348,18 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
           environment: opts.environment || "none",
         };
         try {
-          sandbox = await createInDefaultRegion(body, defaultRegion);
+          sandbox = await createInDefaultRegion(body, defaultRegion).catch((e: any) => {
+            if (!pauseByDefault || !(e instanceof APIError)) throw e;
+            // The trial cannot pause at the end of a lifetime: its longest one, 1 hour, then deleted.
+            if (e.code === "TRIAL_ON_TIMEOUT_PAUSE") {
+              trialLifetime = true;
+              return createInDefaultRegion({ ...body, onTimeout: undefined, timeoutMs: 3_600_000 }, defaultRegion);
+            }
+            if (e.code === "ON_TIMEOUT_PAUSE_UNSUPPORTED") {
+              throw new Error("A scheduled sandbox sleeps between runs, and this one cannot be paused when its lifetime ends (its region or volume does not support it). Pass --timeout 0 to keep it running all the time, billed while it runs.");
+            }
+            throw e;
+          });
         } catch (e: any) {
           // Only an id-shaped guess can be wrong this way, and only by 404. Anything
           // else (409 already-attached, 400 wrong scope) is a real answer — rethrow it.
@@ -418,6 +434,7 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
         ? `  Size: ${sandbox.size} (${machine})${sandbox.pricePerHour != null ? `, $${sandbox.pricePerHour}/h` : ""}`
         : `  Machine: ${machine}`));
       info(chalk.dim(`  ${lifetimeLine(sandbox.expiresAt ?? sandbox.endAt, Date.now(), sandbox.onTimeout)}`));
+      if (trialLifetime) info(chalk.yellow("  On the trial a sandbox is deleted after 1 hour, and its schedule with it. After the first payment it sleeps between runs instead."));
       if (sandbox.idleTimeoutMs) info(chalk.dim(`  Idle: paused after ${idleTimeoutText(sandbox.idleTimeoutMs)} with no activity, files kept`));
       if (sandbox.internetAccess === false) {
         info(chalk.dim(sandbox.allowedHosts?.length ? `  Internet: only ${sandbox.allowedHosts.join(", ")}` : "  Internet: off"));
