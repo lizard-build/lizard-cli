@@ -184,8 +184,8 @@ left running. You pay only while it is awake. Files in /workspace carry over bet
 A run that is still going when the next one is due makes that one skip. Five failed runs in
 a row switch the schedule off.
 
-A schedule is set when a sandbox is created: \`lizard sandbox create --every 10m --command "..."\`
-does both. This command works on a sandbox created in the last 15 minutes; an older one takes no
+A schedule is set when a sandbox is created: \`lizard sandbox create --timeout 0 --every 10m --command "..."\`
+does both (with a schedule and no --timeout, create keeps the sandbox with no expiry). This command works on a sandbox created in the last 15 minutes; an older one takes no
 new schedule (SCHEDULE_ONLY_AT_CREATE), though its schedules can still be changed (schedule-set),
 run (schedule-run) and deleted (unschedule).
 

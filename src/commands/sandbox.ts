@@ -243,8 +243,11 @@ A schedule is set here, when the sandbox is created:
   lizard sandbox create -t claude --timeout 0 --cron "0 9 * * mon-fri" --tz Europe/Berlin --prompt "Write today's report to /workspace/report.md"
 Each run wakes the sandbox, runs the command or prompt, and puts it back to sleep (files only).
 A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, prime).`)
-    .action(async (opts) => {
+    .action(async (opts, cmd: Command) => {
       const scheduleBody = createScheduleBody(opts);
+      // A scheduled sandbox must outlive its first run: the default 5-minute lifetime deletes it
+      // (and its schedule) before an --every 10m run is due. With no --timeout, it never expires.
+      if (scheduleBody && cmd.getOptionValueSource("timeout") === "default") opts.timeout = 0;
       // A prompt schedule with no --agent runs the agent the sandbox's template ships, not the
       // platform's default (codex), which a claude or pi sandbox does not have.
       if (scheduleBody?.prompt && !scheduleBody.agent && !opts.snapshot && ["claude", "codex", "opencode", "pi", "prime"].includes(opts.template)) {
@@ -835,7 +838,9 @@ Examples:
       .action(async (id: string, opts) => {
         if (operation === "pause" && opts.full) warn("--full has no effect: pause keeps files only.");
         const queued = await api.post<{ id: string; status: string; snapshotId?: string; memoryRestored?: boolean; pausedWithMemory?: boolean }>(`/api/sandboxes/${id}/${operation}`, {});
-        if (opts.wait && operation === 'pause' && queued.snapshotId) await waitForSnapshot(queued.snapshotId);
+        // A pause makes no snapshot: its snapshotId (set when the sandbox was already pausing or
+        // paused) is a local checkpoint marker that /api/sandbox-snapshots does not know, so only
+        // the sandbox's own status is waited on.
         const result = opts.wait ? await waitForSandbox(id, operation === "pause" ? "paused" : "running") : queued;
         const filesOnly = operation === "pause" && queued.pausedWithMemory === false;
         if (isJSONMode()) printJSON({ ...result, ...(operation === "resume" && queued.memoryRestored !== undefined ? { memoryRestored: queued.memoryRestored } : {}), ...(operation === "pause" && queued.pausedWithMemory !== undefined ? { pausedWithMemory: queued.pausedWithMemory } : {}) });
@@ -1298,10 +1303,12 @@ async function waitForSnapshot(id: string): Promise<SnapshotRecord> {
 async function waitForSandbox(id: string, target: string): Promise<{ id: string; status: string }> {
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
-    const sandbox = await api.get<{ id: string; status: string }>(`/api/sandboxes/${id}`);
+    const sandbox = await api.get<{ id: string; status: string; pauseError?: string | null }>(`/api/sandboxes/${id}`);
     if (sandbox.status === target) return sandbox;
     if (!["running", "pausing", "paused", "resuming"].includes(sandbox.status)) throw new Error(`Sandbox ${id} is ${sandbox.status}`);
-    if (target === 'running' && sandbox.status === 'paused') throw new Error('Resume failed; the saved checkpoint is retained. Retry resume.');
+    // A failed pause puts the sandbox back to running with pauseError set (a new pause clears it).
+    if (target === 'paused' && sandbox.status === 'running' && sandbox.pauseError) throw new Error(`Pause failed: ${sandbox.pauseError}`);
+    if (target === 'running' && sandbox.status === 'paused') throw new Error(sandbox.pauseError || 'Resume failed; the saved checkpoint is retained. Retry resume.');
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   throw new Error(`Sandbox ${id} is still processing; check its status.`);

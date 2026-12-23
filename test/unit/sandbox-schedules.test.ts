@@ -39,6 +39,28 @@ describe("sandbox create with a schedule", () => {
     ]);
   });
 
+  it("keeps a scheduled sandbox with no --timeout from expiring before its first run", async () => {
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ valid: true })
+      .mockResolvedValueOnce({ id: "box" })
+      .mockResolvedValueOnce({ id: "sch" });
+    await sandbox("create", "--every", "10m", "--command", "x");
+    expect(post).toHaveBeenCalledWith("/api/sandboxes", expect.objectContaining({ timeoutMs: 0 }));
+  });
+
+  it("keeps an explicit --timeout on a scheduled sandbox", async () => {
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ valid: true })
+      .mockResolvedValueOnce({ id: "box" })
+      .mockResolvedValueOnce({ id: "sch" });
+    await sandbox("create", "--timeout", "2h", "--on-timeout", "pause", "--every", "10m", "--command", "x");
+    expect(post).toHaveBeenCalledWith("/api/sandboxes", expect.objectContaining({ timeoutMs: 7_200_000, onTimeout: "pause" }));
+  });
+
   it.each([
     ["--every", "1m", "--cron", "@daily", "--command", "x"],
     ["--every", "1m", "--prompt", "test", "--command", "x"],

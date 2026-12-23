@@ -72,6 +72,19 @@ describe("waitForAppReady", () => {
     expect(result.attemptId).toBe(2000);
   });
 
+  test("a failed restart (deployStatus failed, status still running) is a failure, not success", async () => {
+    serveSequence([
+      { status: "running", deployStatus: "idle", restartedAt: 1000 },
+      { status: "running", deployStatus: "restarting", restartedAt: 2000 },
+      { status: "running", deployStatus: "failed", restartedAt: 2000, containerPort: 0, domain: "w.example.test" },
+    ]);
+
+    const result = await waitForAppReady("app1", 1000, { timeoutMs: 15_000 });
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe("failed");
+    expect(result.attemptId).toBe(2000);
+  });
+
   test("times out with a non-ok result if the new attempt never settles", async () => {
     serveSequence([{ status: "running", deployStatus: "restarting", restartedAt: 2000 }]);
 

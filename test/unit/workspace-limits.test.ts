@@ -1,5 +1,6 @@
-import { describe, test, expect } from "vitest";
-import { limitsBody, parseDiskLimit, parseMemoryLimit } from "../../src/commands/workspace.js";
+import { describe, test, expect, vi } from "vitest";
+import { limitsBody, parseDiskLimit, parseMemoryLimit, printLimits } from "../../src/commands/workspace.js";
+import type { Workspace } from "../../src/lib/api.js";
 
 describe("limitsBody", () => {
   test("no flag: show only", () => {
@@ -35,5 +36,39 @@ describe("parseDiskLimit", () => {
     expect(parseDiskLimit("none")).toBeNull();
     expect(() => parseDiskLimit("lots")).toThrow(/--disk/);
     expect(limitsBody({ disk: "20GB" })).toEqual({ maxDiskGb: 20 });
+  });
+});
+
+describe("printLimits", () => {
+  const workspace = { id: "ws1", name: "acme" } as Workspace;
+  const limits = { maxRunningSandboxes: 5, maxCpuVcpus: null, maxMemoryMb: 4096, maxDiskGb: 20 };
+
+  test("usage null (project-scoped key): prints the limits without crashing", () => {
+    const out: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { out.push(a.join(" ")); });
+    const err = vi.spyOn(process.stderr, "write").mockImplementation((s: string | Uint8Array) => { out.push(String(s)); return true; });
+    try {
+      expect(() => printLimits(workspace, limits, null)).not.toThrow();
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+    }
+    const text = out.join("\n");
+    expect(text).not.toMatch(/IN USE NOW/);
+    expect(text).toMatch(/4096 MB/);
+    expect(text).toMatch(/not visible to this key/);
+  });
+
+  test("with usage: shows the in-use column", () => {
+    const out: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { out.push(a.join(" ")); });
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      printLimits(workspace, limits, { runningSandboxes: 2, cpuVcpus: 1, memoryMb: 512, diskGb: 1, measuredAt: null });
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+    }
+    expect(out.join("\n")).toMatch(/IN USE NOW/);
   });
 });
