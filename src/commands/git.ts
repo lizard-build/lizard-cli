@@ -3,11 +3,12 @@ import ora from "ora";
 import * as readline from "node:readline";
 import * as p from "@clack/prompts";
 import { Command } from "commander";
-import { api, getBaseURL, streamSSE, withScope } from "../lib/api.js";
+import { api, getBaseURL, withScope } from "../lib/api.js";
 import { openURL } from "../lib/auth.js";
 import { resolveProjectScope, resolveService } from "../lib/resolve.js";
-import { success, error, info, fail, isJSONMode, printJSON, isTTY, link } from "../lib/format.js";
+import { success, info, fail, isJSONMode, printJSON, isTTY, link } from "../lib/format.js";
 import { registerLizardGit, checkoutStatus } from "./git-hosting.js";
+import { streamBuildLogs } from "./up.js";
 
 interface GitHubInstallation {
   id: number;
@@ -170,36 +171,19 @@ export function registerGit(program: Command) {
         } catch {}
       }
 
+      if (!buildId) throw new Error("No new build started. Check the service with `lizard ps`, then run `lizard redeploy`.");
+
       if (opts.detach || isJSONMode()) {
-        if (isJSONMode()) printJSON({ id: serviceId, buildId: buildId ?? undefined, branch, status: "deploying" });
+        if (isJSONMode()) printJSON({ id: serviceId, buildId, branch, status: "deploying" });
         else success(`Redeploy started on branch ${chalk.cyan(branch)}`);
         return;
       }
 
       info(`Redeploying ${chalk.bold(serviceName)} on ${chalk.cyan(branch)}...`);
 
-      if (buildId) {
-        await streamSSE(`/api/builds/${buildId}/logs`, (event, data) => {
-          if (event === "done" || event === "error") {
-            if (event === "error") error(`Build failed: ${data}`);
-            return false;
-          }
-          try {
-            const parsed = JSON.parse(data);
-            process.stdout.write((typeof parsed === "string" ? parsed : (parsed.line ?? data)) + "\n");
-          } catch {
-            process.stdout.write(data + "\n");
-          }
-          return true;
-        });
-      }
-
-      const app = await api.get<{ status: string; domain?: string }>(`/api/apps/${serviceId}`);
-      if (app.status === "running") {
-        success(`Deployed! ${app.domain ? chalk.cyan(`https://${app.domain}`) : ""}`);
-      } else {
-        error("Deploy failed");
-      }
+      // The build's own result decides, as in `lizard up`: after a failed build the app stays
+      // "running" on its previous version.
+      await streamBuildLogs(serviceId, false, buildId);
     });
 
   // lizard git status
