@@ -221,6 +221,26 @@ async function waitBuild(acct: Account, id: string, spinner: (s: string) => void
     await sleep(1000);
   }
 }
+type LogPage = { events?: any[]; nextToken?: string };
+
+/**
+ * FilterLogEvents from body.startTime through every page (it pages with nextToken, oldest
+ * first), keeping the newest `keep` events: one page of a busy function holds only its
+ * oldest lines.
+ */
+export async function filterLogEvents(page: (body: Record<string, unknown>) => Promise<LogPage>, body: Record<string, unknown>, keep = 1000, maxPages = 100): Promise<any[]> {
+  let events: any[] = [];
+  let nextToken: string | undefined;
+  for (let i = 0; i < maxPages; i++) {
+    const r = await page(nextToken ? { ...body, nextToken } : body);
+    events = events.concat(r.events ?? []);
+    if (events.length > keep) events = events.slice(-keep);
+    if (!r.nextToken || r.nextToken === nextToken) break;
+    nextToken = r.nextToken;
+  }
+  return events;
+}
+
 function parseEnv(list: string[] | undefined): Record<string, string> | undefined {
   if (!list?.length) return undefined;
   const out: Record<string, string> = {};
@@ -408,9 +428,10 @@ Examples:
       let start = Date.now() - parseDuration(o.since);
       const seen = new Set<string>();
       for (;;) {
-        const r = await aws<any>(acct, "POST", "", { logGroupName: `/aws/lambda/${name}`, startTime: start, limit: 1000 }, { target: "Logs_20140328.FilterLogEvents" }).catch((e) => {
-          if (e instanceof APIError && (e.status === 400 || e.status === 404)) return { data: { events: [] } }; throw e; });
-        const events = (r.data.events ?? []).filter((e: any) => !seen.has(e.eventId ?? `${e.timestamp}${e.message}`));
+        const all = await filterLogEvents((body) => aws<any>(acct, "POST", "", body, { target: "Logs_20140328.FilterLogEvents" }).then((r) => r.data).catch((e) => {
+          if (e instanceof APIError && (e.status === 400 || e.status === 404)) return { events: [] }; throw e; }),
+        { logGroupName: `/aws/lambda/${name}`, startTime: start, limit: 1000 });
+        const events = all.filter((e: any) => !seen.has(e.eventId ?? `${e.timestamp}${e.message}`));
         if (isJSONMode() && !o.follow) return printJSON(events);
         for (const e of events) {
           seen.add(e.eventId ?? `${e.timestamp}${e.message}`);

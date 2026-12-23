@@ -39,6 +39,56 @@ describe("sandbox create with a schedule", () => {
     ]);
   });
 
+  it("pauses a scheduled sandbox with no --timeout at the end of its lifetime, and does not leave it running", async () => {
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ valid: true })
+      .mockResolvedValueOnce({ id: "box" })
+      .mockResolvedValueOnce({ id: "sch" });
+    await sandbox("create", "--every", "10m", "--command", "x");
+    expect(post).toHaveBeenCalledWith("/api/sandboxes", expect.objectContaining({ timeoutMs: 300_000, onTimeout: "pause" }));
+  });
+
+  it("falls back to the trial's 1-hour lifetime when the trial refuses the pause", async () => {
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ valid: true })
+      .mockRejectedValueOnce(new APIError(403, "not on the trial", "TRIAL_ON_TIMEOUT_PAUSE"))
+      .mockResolvedValueOnce({ id: "box" })
+      .mockResolvedValueOnce({ id: "sch" });
+    await sandbox("create", "--every", "10m", "--command", "x");
+    expect(post.mock.calls[2]).toEqual(["/api/sandboxes", expect.objectContaining({ timeoutMs: 3_600_000, onTimeout: undefined })]);
+  });
+
+  it.each([
+    [["--timeout", "0"], { timeoutMs: 0 }],
+    [["--on-timeout", "delete"], { timeoutMs: 300_000, onTimeout: "delete" }],
+  ])("sends %j on a scheduled sandbox as given", async (flags, sent) => {
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ valid: true })
+      .mockResolvedValueOnce({ id: "box" })
+      .mockResolvedValueOnce({ id: "sch" });
+    await sandbox("create", ...(flags as string[]), "--every", "10m", "--command", "x");
+    const body = post.mock.calls[1][1] as Record<string, unknown>;
+    expect(body).toMatchObject(sent as object);
+    if (!("onTimeout" in (sent as object))) expect(body).not.toHaveProperty("onTimeout");
+  });
+
+  it("keeps an explicit --timeout on a scheduled sandbox", async () => {
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ valid: true })
+      .mockResolvedValueOnce({ id: "box" })
+      .mockResolvedValueOnce({ id: "sch" });
+    await sandbox("create", "--timeout", "2h", "--on-timeout", "pause", "--every", "10m", "--command", "x");
+    expect(post).toHaveBeenCalledWith("/api/sandboxes", expect.objectContaining({ timeoutMs: 7_200_000, onTimeout: "pause" }));
+  });
+
   it.each([
     ["--every", "1m", "--cron", "@daily", "--command", "x"],
     ["--every", "1m", "--prompt", "test", "--command", "x"],

@@ -333,6 +333,36 @@ describe("private sandbox snapshots", () => {
 });
 
 
+describe("sandbox pause and resume --wait", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const run = (...args: string[]) => {
+    const program = new Command().exitOverride(); registerSandbox(program);
+    return program.parseAsync(['sandbox', ...args], { from: 'user' });
+  };
+
+  it("pausing an already paused sandbox waits on the sandbox, not on its pause marker", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: 'sandbox-test', status: 'paused', snapshotId: 'local:0123abcd.p', pausedWithMemory: false });
+    vi.mocked(api.get).mockResolvedValue({ id: 'sandbox-test', status: 'paused' });
+    await run('pause', 'sandbox-test');
+    expect(api.get).toHaveBeenCalledWith('/api/sandboxes/sandbox-test');
+    expect(api.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/sandbox-snapshots/'));
+    expect(printJSON).toHaveBeenCalledWith(expect.objectContaining({ status: 'paused' }));
+  });
+
+  it("fails at once with the platform's reason when the pause failed", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: 'sandbox-test', status: 'pausing', snapshotId: null });
+    vi.mocked(api.get).mockResolvedValue({ id: 'sandbox-test', status: 'running', pauseError: 'VM service refused the snapshot' });
+    await expect(run('pause', 'sandbox-test')).rejects.toThrow('Pause failed: VM service refused the snapshot');
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the platform's reason when the resume failed", async () => {
+    vi.mocked(api.post).mockResolvedValue({ id: 'sandbox-test', status: 'resuming' });
+    vi.mocked(api.get).mockResolvedValue({ id: 'sandbox-test', status: 'paused', pauseError: 'Resume failed. Your checkpoint is retained; retry resume.' });
+    await expect(run('resume', 'sandbox-test')).rejects.toThrow('Resume failed. Your checkpoint is retained; retry resume.');
+  });
+});
+
 describe("snapshot pause and resume", () => {
   it.each(["pause", "resume"])("sends snapshot %s to its own lifecycle endpoint", async operation => {
     vi.clearAllMocks();
