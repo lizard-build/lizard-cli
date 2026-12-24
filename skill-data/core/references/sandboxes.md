@@ -306,7 +306,7 @@ lizard sandbox exec <id> -- lizard-desktop screenshot --path   # writes the PNG 
 Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not every account has them yet: without them every command answers `BROWSERS_NOT_AVAILABLE`.
 
 ```
-lizard browser launch --json                              # `cdpUrl` in the answer; takes 10 to 20 s
+lizard browser launch --json                              # `cdpUrl` in the answer; takes 2 to 15 s
 lizard browser launch --country us --profile new --json   # residential proxy in the US, a new saved profile
 lizard browser launch --country de --city Berlin          # one city (`lizard browser cities de`)
 lizard browser launch --proxy http://user:pass@host:port  # your own proxy instead
