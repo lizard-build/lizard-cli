@@ -135,7 +135,7 @@ export function registerBrowser(program: Command) {
 
   br.command("launch")
     .alias("create")
-    .description("Start a browser and print its CDP URL (takes 10 to 20 seconds)")
+    .description("Start a browser and print its CDP URL (takes 2 to 15 seconds)")
     .option("--country <code>", "Browse through a residential proxy in this country, e.g. us", countryCode)
     .option("--city <name>", "One city of --country, e.g. Berlin")
     .addOption(new Option("--proxy <url>", "Your own proxy: http://user:pass@host:port").conflicts(["country", "city"]))
