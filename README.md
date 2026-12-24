@@ -90,6 +90,7 @@ lizard agents                      # coding agents: connected credentials and wh
 lizard agents login chatgpt        # ChatGPT subscription (device code); `agents add anthropic|openai|openrouter|claude …` for keys/tokens
 lizard sandbox prompt <id> "…"     # run Codex / Claude Code / pi / OpenCode / Prime in the sandbox, streaming (--agent)
 lizard volume     # Persistent Volumes for Sandboxes (create / list / resize / rm)
+lizard browser    # Lizard Browsers: cloud Chrome for Playwright and Puppeteer (launch / list / stop / proxy / profile)
 lizard skills     # agent guides, version-matched to the CLI
 ```
 
