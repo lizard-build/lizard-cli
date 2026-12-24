@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Command } from "commander";
 import {
   registerBrowser, browserCreateBody, parseBrowserTimeout, parseViewport, parseLabels, parseLabelFilters, browserListPath,
-  listPage, allPages, proxyChangeBody, downloadTarget, type Browser,
+  listPage, allPages, placeBody, proxyChangeBody, downloadTarget, type Browser,
 } from "../../src/commands/browser.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -76,6 +76,9 @@ beforeEach(() => {
   setJSONMode(false);
   vi.mocked(getProjectLink).mockReturnValue(null);
   vi.mocked(open).mockReset();
+  // A desktop: openURL() does not try over SSH, in CI or with no display.
+  for (const k of ["SSH_CLIENT", "SSH_TTY", "SSH_CONNECTION", "CI"]) vi.stubEnv(k, "");
+  vi.stubEnv("DISPLAY", ":0");
   stdout = [];
   stderr = [];
   argv = process.argv;
@@ -87,6 +90,7 @@ beforeEach(() => {
 afterEach(() => {
   process.argv = argv;
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   setJSONMode(false);
 });
@@ -228,6 +232,15 @@ describe("lizard browser list / get / stop / cdp / open / countries", () => {
     expect(out()).toContain(LIVE);
   });
 
+  test("open over SSH prints the URL and does not claim it opened", async () => {
+    vi.stubEnv("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22");
+    routes({ "GET /api/browsers/sbx1": () => reply(200, running) });
+    await run(["open", "sbx1"]);
+    expect(open).not.toHaveBeenCalled();
+    expect(out()).toContain(LIVE);
+    expect(err()).not.toContain("Opened");
+  });
+
   test("open in JSON mode reports the URL instead of opening", async () => {
     routes({ "GET /api/browsers/sbx1": () => reply(200, running) });
     setJSONMode(true);
@@ -352,6 +365,15 @@ describe("new Browsers API commands", () => {
     expect(calls()[0].headers["Idempotency-Key"]).toBe("crawl-42");
     expect(err()).toContain("Labels: job=crawl-42");
     expect(err()).toContain("Running for: 2 min, $0.0011 so far");
+  });
+
+  test("proxy traffic shows with its cost, and is in the list's Cost", async () => {
+    const b = { ...running, proxyBytes: 1024 ** 3, proxyCost: 3 };
+    routes({ "GET /api/browsers/sbx1": () => reply(200, b), "GET /api/browsers": () => reply(200, { browsers: [b], nextCursor: null }) });
+    await run(["get", "sbx1"]);
+    expect(err()).toContain("Proxy traffic: 1.0 GB, $3.0000");
+    await run(["list"]);
+    expect(out()).toContain("$3.0011");
   });
 
   test("create without --idempotency-key sends no such header", async () => {
@@ -484,5 +506,140 @@ describe("new Browsers API commands", () => {
     stdout = [];
     await run(["profiles", "-q", "sh", "--limit", "1", "--all"]);
     expect(JSON.parse(out()).profiles.map((p: { name: string }) => p.name)).toEqual(["shop", "shop2"]);
+  });
+});
+
+describe("cancelling a launch", () => {
+  const exits: number[] = [];
+  beforeEach(() => {
+    exits.length = 0;
+    vi.spyOn(process, "exit").mockImplementation(((code: number) => { exits.push(code); throw new Error(`exit ${code}`); }) as any);
+  });
+
+  /** The launch answers `made` after Ctrl-C was pressed. */
+  const cancelledLaunch = (made: Browser, rest: Record<string, () => Response>) => {
+    routes({ "POST /api/browsers": () => { process.emit("SIGINT"); return reply(201, made); }, ...rest });
+  };
+
+  test("Ctrl-C stops the browser once it is up, and exits 5", async () => {
+    cancelledLaunch(running, { "DELETE /api/browsers/sbx1": () => reply(200, { id: "sbx1", status: "stopped" }) });
+    await expect(run(["create", "--profile", "shop"])).rejects.toThrow("exit 5");
+    expect(calls().map((c) => c.key)).toEqual(["POST /api/browsers", "DELETE /api/browsers/sbx1"]);
+    expect(err()).toContain("Cancelled; browser sbx1 was stopped");
+    expect(out()).not.toContain(CDP);
+  });
+
+  test("a profile made for that launch goes too", async () => {
+    cancelledLaunch(running, {
+      "DELETE /api/browsers/sbx1": () => reply(200, { id: "sbx1", status: "stopped" }),
+      "DELETE /api/browser-profiles/bprof_abc": () => reply(200, { ok: true }),
+    });
+    await expect(run(["create", "--profile", "new"])).rejects.toThrow("exit 5");
+    expect(calls().map((c) => c.key)).toContain("DELETE /api/browser-profiles/bprof_abc");
+  });
+
+  test("a browser that could not be stopped is named", async () => {
+    cancelledLaunch(running, { "DELETE /api/browsers/sbx1": () => reply(500, { error: "boom" }) });
+    await expect(run(["create"])).rejects.toThrow("exit 5");
+    expect(err()).toContain("lizard browser stop sbx1");
+  });
+
+  test("with an --idempotency-key it leaves at once and stops nothing", async () => {
+    routes({ "POST /api/browsers": () => reply(201, running) });
+    fetchMock.mockImplementation(async () => { try { process.emit("SIGINT"); } catch {} throw new Error("gone"); });
+    await expect(run(["create", "--idempotency-key", "k1"])).rejects.toThrow();
+    expect(exits[0]).toBe(5);
+    expect(calls().map((c) => c.key)).toEqual(["POST /api/browsers"]);
+    expect(err()).toContain("same --idempotency-key");
+  });
+
+  test("a launch leaves no signal handlers behind", async () => {
+    routes({ "POST /api/browsers": () => reply(201, running) });
+    const before = process.listenerCount("SIGINT");
+    await run(["create"]);
+    expect(process.listenerCount("SIGINT")).toBe(before);
+  });
+});
+
+describe("places, values left empty, and names in paths", () => {
+  test("placeBody: country, city of it, no country", () => {
+    expect(placeBody({})).toEqual({});
+    expect(placeBody({ country: "DE", city: " Berlin " })).toEqual({ country: "de", city: "Berlin" });
+    expect(placeBody({ country: false })).toEqual({ country: null });
+    expect(() => placeBody({ city: "Berlin" })).toThrow(/needs its --country/);
+    expect(() => placeBody({ country: "" })).toThrow(/2-letter/);
+  });
+
+  test("create sends the city, no country, and the viewport switches", async () => {
+    routes({ "POST /api/browsers": () => reply(201, { ...running, country: "de", city: "Berlin", proxyBytes: 2 * 1024 * 1024, proxyCost: 0.0061 }) });
+    await run(["create", "--country", "de", "--city", "Berlin", "--no-fixed-viewport", "--allow-resizing"]);
+    await run(["create", "--profile", "shop", "--no-country"]);
+    expect(calls().map((c) => c.body)).toEqual([{ country: "de", city: "Berlin", fixedViewport: false, allowResizing: true }, { country: null, profile: "shop" }]);
+    expect(err()).toContain("Country: de, Berlin");
+    expect(err()).toContain("Proxy traffic: 2.0 MB, $0.0061");
+  });
+
+  test("an unset shell variable is refused, not launched without the proxy or profile", () => {
+    for (const o of [{ country: "" }, { proxy: "" }, { profile: "" }]) expect(() => browserCreateBody(o)).toThrow();
+  });
+
+  test("proxy change to a city; a city alone is refused", () => {
+    expect(proxyChangeBody({ country: "de", city: "Berlin" })).toEqual({ country: "de", city: "Berlin" });
+    expect(() => proxyChangeBody({ city: "Berlin" })).toThrow(/needs its --country/);
+  });
+
+  test("cities lists the names", async () => {
+    routes({ "GET /api/browsers/cities?country=de": () => reply(200, { country: "de", cities: ["Berlin", "Munich"], citiesAvailable: true }) });
+    await run(["cities", "DE"]);
+    expect(out()).toBe("Berlin\nMunich");
+  });
+
+  test("profile create and update carry the place", async () => {
+    const shop = { id: "bprof_abc", name: "shop", projectId: "p1", region: "us-east-1", createdAt: new Date().toISOString(), lastUsedAt: null, inUseBy: null, country: "de", city: "Berlin" };
+    routes({ "POST /api/browser-profiles": () => reply(201, shop), "PATCH /api/browser-profiles/shop": () => reply(200, shop) });
+    await run(["profile", "create", "shop", "--country", "de", "--city", "Berlin"]);
+    await run(["profile", "update", "shop", "--country", "de", "--city", "Berlin"]);
+    await run(["profile", "update", "shop", "--no-country"]);
+    expect(calls().map((c) => c.body)).toEqual([{ name: "shop", country: "de", city: "Berlin" }, { country: "de", city: "Berlin" }, { country: null }]);
+    await expect(run(["profile", "update", "shop"])).rejects.toThrow(/--country/);
+  });
+
+  test("a browser id or file name that would name another route never reaches the API", async () => {
+    for (const args of [["stop", ""], ["get", ".."], ["cdp", "a/b"], ["download", "sbx1", "../x"], ["profile", "get", ""]]) {
+      await expect(run(args)).rejects.toThrow();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("a profile name with a slash is looked up, then used by id", async () => {
+    const pr = { id: "bprof_abc", name: "a/b", projectId: "p1", region: "us-east-1", createdAt: new Date().toISOString(), lastUsedAt: null, inUseBy: null };
+    routes({
+      "GET /api/browser-profiles?query=a%2Fb": () => reply(200, { profiles: [{ ...pr, id: "bprof_x", name: "a/bc" }, pr], nextCursor: null }),
+      "DELETE /api/browser-profiles/bprof_abc": () => reply(200, { ok: true }),
+    });
+    await run(["profile", "delete", "a/b", "-y"]);
+    expect(calls()[1].key).toBe("DELETE /api/browser-profiles/bprof_abc");
+  });
+
+  test("an --idempotency-key whose browser is stopped says so", async () => {
+    routes({ "POST /api/browsers": () => reply(200, { ...running, status: "stopped", cdpUrl: null, liveUrl: null, desktopUrl: null }) });
+    await run(["create", "--idempotency-key", "k1"]);
+    expect(err()).toContain("use a new key");
+    expect(err()).not.toContain("✓");
+  });
+
+  test("upload prints only the path into $(...); --json prints the object", async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lzb-")), "a.txt");
+    fs.writeFileSync(file, "x");
+    routes({ "POST /api/browsers/sbx1/files": () => reply(201, { path: "/root/Uploads/a.txt", name: "a.txt", size: 1 }) });
+    setJSONMode(true);
+    process.argv = ["node", "lizard", "browser", "upload"];
+    await run(["upload", "sbx1", file]);
+    expect(stdout.join("")).toBe("/root/Uploads/a.txt");
+    process.argv.push("--json");
+    stdout = [];
+    await run(["upload", "sbx1", file]);
+    expect(JSON.parse(out())).toMatchObject({ id: "sbx1", path: "/root/Uploads/a.txt" });
+    await expect(run(["upload", "sbx1", "/no/such"])).rejects.toThrow("No file /no/such");
   });
 });

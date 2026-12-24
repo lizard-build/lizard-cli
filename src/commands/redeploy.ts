@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import ora from "ora";
+import ora from "../lib/spinner.js";
 import * as p from "@clack/prompts";
 import { Command } from "commander";
 import { api, streamSSE, withScope } from "../lib/api.js";

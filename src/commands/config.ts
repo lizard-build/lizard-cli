@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import chalk from "chalk";
-import ora from "ora";
+import ora from "../lib/spinner.js";
 import { Command } from "commander";
 import { api, withScope } from "../lib/api.js";
 import { resolveProjectScope } from "../lib/resolve.js";

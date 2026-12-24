@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import ora from "ora";
+import ora from "../lib/spinner.js";
 import fs from "node:fs";
 import * as https from "node:https";
 import * as http from "node:http";

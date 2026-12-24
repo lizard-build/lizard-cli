@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import ora from "ora";
+import ora from "../lib/spinner.js";
 import open from "open";
 import { Command } from "commander";
 import * as p from "@clack/prompts";
