@@ -239,12 +239,20 @@ export function registerSandbox(program: Command) {
     .option("-e, --environment <name>", "Start with this sandbox environment of the project (Sandboxes → Environment): `default` for the project's own variables, agent instructions and GitHub access, or a named one. Without -e the sandbox starts with none of them"))
     .addHelpText("after", `
 A schedule is set here, when the sandbox is created:
-  lizard sandbox create --timeout 0 --every 10m --command "python3 /workspace/job.py"
-  lizard sandbox create -t claude --timeout 0 --cron "0 9 * * mon-fri" --tz Europe/Berlin --prompt "Write today's report to /workspace/report.md"
+  lizard sandbox create --every 10m --command "python3 /workspace/job.py"
+  lizard sandbox create -t claude --cron "0 9 * * mon-fri" --tz Europe/Berlin --prompt "Write today's report to /workspace/report.md"
 Each run wakes the sandbox, runs the command or prompt, and puts it back to sleep (files only).
+With no --timeout the sandbox is paused, not deleted, 5 minutes after it starts, and sleeps
+between runs. --timeout 0 keeps it running, and billed, all the time.
 A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, prime).`)
-    .action(async (opts) => {
+    .action(async (opts, cmd: Command) => {
       const scheduleBody = createScheduleBody(opts);
+      // The default 5-minute lifetime would delete a scheduled sandbox, and its schedule, before an
+      // --every 10m run is due. It is paused then instead: the platform puts back to sleep only a
+      // sandbox a run woke, so one with no lifetime (--timeout 0) would stay awake, and bill, for good.
+      const pauseByDefault = !!scheduleBody && cmd.getOptionValueSource("timeout") === "default" && !opts.onTimeout;
+      if (pauseByDefault) opts.onTimeout = "pause";
+      let trialLifetime = false;
       // A prompt schedule with no --agent runs the agent the sandbox's template ships, not the
       // platform's default (codex), which a claude or pi sandbox does not have.
       if (scheduleBody?.prompt && !scheduleBody.agent && !opts.snapshot && ["claude", "codex", "opencode", "pi", "prime"].includes(opts.template)) {
@@ -340,7 +348,18 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
           environment: opts.environment || "none",
         };
         try {
-          sandbox = await createInDefaultRegion(body, defaultRegion);
+          sandbox = await createInDefaultRegion(body, defaultRegion).catch((e: any) => {
+            if (!pauseByDefault || !(e instanceof APIError)) throw e;
+            // The trial cannot pause at the end of a lifetime: its longest one, 1 hour, then deleted.
+            if (e.code === "TRIAL_ON_TIMEOUT_PAUSE") {
+              trialLifetime = true;
+              return createInDefaultRegion({ ...body, onTimeout: undefined, timeoutMs: 3_600_000 }, defaultRegion);
+            }
+            if (e.code === "ON_TIMEOUT_PAUSE_UNSUPPORTED") {
+              throw new Error("A scheduled sandbox sleeps between runs, and this one cannot be paused when its lifetime ends (its region or volume does not support it). Pass --timeout 0 to keep it running all the time, billed while it runs.");
+            }
+            throw e;
+          });
         } catch (e: any) {
           // Only an id-shaped guess can be wrong this way, and only by 404. Anything
           // else (409 already-attached, 400 wrong scope) is a real answer — rethrow it.
@@ -415,6 +434,7 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
         ? `  Size: ${sandbox.size} (${machine})${sandbox.pricePerHour != null ? `, $${sandbox.pricePerHour}/h` : ""}`
         : `  Machine: ${machine}`));
       info(chalk.dim(`  ${lifetimeLine(sandbox.expiresAt ?? sandbox.endAt, Date.now(), sandbox.onTimeout)}`));
+      if (trialLifetime) info(chalk.yellow("  On the trial a sandbox is deleted after 1 hour, and its schedule with it. After the first payment it sleeps between runs instead."));
       if (sandbox.idleTimeoutMs) info(chalk.dim(`  Idle: paused after ${idleTimeoutText(sandbox.idleTimeoutMs)} with no activity, files kept`));
       if (sandbox.internetAccess === false) {
         info(chalk.dim(sandbox.allowedHosts?.length ? `  Internet: only ${sandbox.allowedHosts.join(", ")}` : "  Internet: off"));
@@ -835,7 +855,9 @@ Examples:
       .action(async (id: string, opts) => {
         if (operation === "pause" && opts.full) warn("--full has no effect: pause keeps files only.");
         const queued = await api.post<{ id: string; status: string; snapshotId?: string; memoryRestored?: boolean; pausedWithMemory?: boolean }>(`/api/sandboxes/${id}/${operation}`, {});
-        if (opts.wait && operation === 'pause' && queued.snapshotId) await waitForSnapshot(queued.snapshotId);
+        // A pause makes no snapshot: its snapshotId (set when the sandbox was already pausing or
+        // paused) is a local checkpoint marker that /api/sandbox-snapshots does not know, so only
+        // the sandbox's own status is waited on.
         const result = opts.wait ? await waitForSandbox(id, operation === "pause" ? "paused" : "running") : queued;
         const filesOnly = operation === "pause" && queued.pausedWithMemory === false;
         if (isJSONMode()) printJSON({ ...result, ...(operation === "resume" && queued.memoryRestored !== undefined ? { memoryRestored: queued.memoryRestored } : {}), ...(operation === "pause" && queued.pausedWithMemory !== undefined ? { pausedWithMemory: queued.pausedWithMemory } : {}) });
@@ -1298,10 +1320,12 @@ async function waitForSnapshot(id: string): Promise<SnapshotRecord> {
 async function waitForSandbox(id: string, target: string): Promise<{ id: string; status: string }> {
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
-    const sandbox = await api.get<{ id: string; status: string }>(`/api/sandboxes/${id}`);
+    const sandbox = await api.get<{ id: string; status: string; pauseError?: string | null }>(`/api/sandboxes/${id}`);
     if (sandbox.status === target) return sandbox;
     if (!["running", "pausing", "paused", "resuming"].includes(sandbox.status)) throw new Error(`Sandbox ${id} is ${sandbox.status}`);
-    if (target === 'running' && sandbox.status === 'paused') throw new Error('Resume failed; the saved checkpoint is retained. Retry resume.');
+    // A failed pause puts the sandbox back to running with pauseError set (a new pause clears it).
+    if (target === 'paused' && sandbox.status === 'running' && sandbox.pauseError) throw new Error(`Pause failed: ${sandbox.pauseError}`);
+    if (target === 'running' && sandbox.status === 'paused') throw new Error(sandbox.pauseError || 'Resume failed; the saved checkpoint is retained. Retry resume.');
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   throw new Error(`Sandbox ${id} is still processing; check its status.`);

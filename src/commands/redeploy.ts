@@ -166,6 +166,12 @@ export function registerRedeploy(program: Command) {
         return;
       }
 
+      // A failed build leaves the app running its previous version (status stays "running"),
+      // so the build's own result decides; "Build failed: ..." was printed above.
+      if (buildFailed) {
+        process.exitCode = 1;
+        return;
+      }
       const app = await api.get<{ status: string; domain?: string }>(`/api/apps/${id}`);
       if (app.status === "running") {
         success(`Redeployed! ${app.domain ? chalk.cyan(`https://${app.domain}`) : ""}`);

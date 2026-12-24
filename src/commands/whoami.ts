@@ -8,14 +8,11 @@ import { describeScope, type Me } from "../lib/signin.js";
 export function registerWhoami(program: Command) {
   program
     .command("whoami")
-    .description("Show current user, active workspace, and linked project")
+    .description("Show current user and linked project (with its workspace)")
     .action(async () => {
       const user = await api.get<Me & {
         avatarUrl?: string;
         hasGithubApp?: boolean;
-        activeWorkspaceId?: string | null;
-        activeWorkspaceName?: string | null;
-        defaultWorkspaceId?: string | null;
       }>("/api/auth/me");
 
       const link = getProjectLink();
@@ -54,9 +51,6 @@ export function registerWhoami(program: Command) {
       console.log(chalk.bold(user.username));
       if (user.hasGithubApp) {
         console.log(chalk.dim("GitHub App: connected"));
-      }
-      if (user.activeWorkspaceName) {
-        console.log(chalk.dim("Workspace: ") + user.activeWorkspaceName);
       }
 
       if (project) {

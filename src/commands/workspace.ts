@@ -98,9 +98,20 @@ export function limitsBody(opts: { sandboxes?: string; cpu?: string; memory?: st
   return Object.keys(body).length ? body : null;
 }
 
-function printLimits(workspace: Workspace, l: WorkspaceLimits, u: WorkspaceUsage) {
+/** Prints limits and use. usage is null for a key that reaches the workspace only through project scopes. */
+export function printLimits(workspace: Workspace, l: WorkspaceLimits, u: WorkspaceUsage | null) {
   const cap = (v: number | null, unit = "") => (v === null ? chalk.dim("no limit") : `${v}${unit}`);
   info(`Workspace ${chalk.bold(workspace.name)}`);
+  if (!u) {
+    table(["", "Limit"], [
+      ["Sandboxes running", cap(l.maxRunningSandboxes)],
+      ["CPU (apps + databases)", cap(l.maxCpuVcpus, " vCPU")],
+      ["Memory (apps + databases)", cap(l.maxMemoryMb, " MB")],
+      ["SSD (data written)", cap(l.maxDiskGb ?? null, " GB")],
+    ]);
+    info(chalk.dim("  Current use is not visible to this key (it reaches the workspace only through project scopes)."));
+    return;
+  }
   table(["", "In use now", "Limit"], [
     ["Sandboxes running", String(u.runningSandboxes), cap(l.maxRunningSandboxes)],
     ["CPU (apps + databases)", `${u.cpuVcpus.toFixed(2)} vCPU`, cap(l.maxCpuVcpus, " vCPU")],
@@ -239,8 +250,8 @@ Examples:
       const body = limitsBody(opts);
       const path = `/api/workspaces/${workspace.id}/limits`;
       const result = body
-        ? await api.put<{ limits: WorkspaceLimits; usage: WorkspaceUsage }>(path, body)
-        : await api.get<{ limits: WorkspaceLimits; usage: WorkspaceUsage }>(path);
+        ? await api.put<{ limits: WorkspaceLimits; usage: WorkspaceUsage | null }>(path, body)
+        : await api.get<{ limits: WorkspaceLimits; usage: WorkspaceUsage | null }>(path);
       if (isJSONMode()) { printJSON({ id: workspace.id, ...result }); return; }
       if (body) success("Workspace limits saved");
       printLimits(workspace, result.limits, result.usage);

@@ -181,7 +181,7 @@ Every variable each addon exposes: `lizard skills get core --ref deploys --json`
 lizard secrets list [--service <svc>] [--global] --json   # names only
 lizard secrets set KEY=v [K2=v2 …] --service <svc>         # service scope
 lizard secrets set KEY=v --global                          # every service in the project
-lizard secrets import --service <svc> < .env               # values keep their quotes: strip them first
+lizard secrets import --service <svc> < .env               # .env format: strips `export ` and matching quotes
 lizard secrets list --ref --service <svc> --json           # the ${{…}} references that resolve
 ```
 
