@@ -54,6 +54,12 @@ describe("browser", () => {
     });
   });
 
+  it.each(["small", "medium", "large", "big"])("launch sends --size %s; other sizes are refused", async (size) => {
+    await run("launch", "--size", size);
+    expect(api.post).toHaveBeenCalledWith("/api/browsers", { projectId: "prj", size });
+    await expect(run("launch", "--size", "nano")).rejects.toThrow("small, medium, large, big");
+  });
+
   it("launch --timeout 0 is no limit, not the default", async () => {
     await run("launch", "--timeout", "0");
     expect(api.post).toHaveBeenCalledWith("/api/browsers", { projectId: "prj", timeoutMinutes: 0 });

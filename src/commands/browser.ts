@@ -140,7 +140,7 @@ export function registerBrowser(program: Command) {
     .option("--city <name>", "One city of --country, e.g. Berlin")
     .addOption(new Option("--proxy <url>", "Your own proxy: http://user:pass@host:port").conflicts(["country", "city"]))
     .option("--profile <name>", "A saved profile (cookies and logins) by name or id; \"new\" makes one")
-    .addOption(new Option("-s, --size <size>", "small (2 vCPU, 4 GB), medium (4 vCPU, 8 GB, default) or large (8 vCPU, 16 GB)").choices(["small", "medium", "large"]))
+    .addOption(new Option("-s, --size <size>", "small (2 vCPU, 4 GB), medium (4 vCPU, 8 GB, default), large (8 vCPU, 16 GB) or big (16 vCPU, 32 GB, paid plans)").choices(["small", "medium", "large", "big"]))
     .option("--timeout <time>", "Stop it after this long, e.g. 30m or 2h (default 1h, 0 = no limit)", minutes)
     .option("--viewport <size>", "Page size, e.g. 1280x800 (default 1920x1080)", viewport)
     .option("--no-captcha", "Do not solve CAPTCHAs")
