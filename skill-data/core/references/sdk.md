@@ -13,6 +13,7 @@ Use Lizard SDK when the user's own code creates and drives sandboxes or manages 
 - [Keep files (volumes)](#keep-files-volumes)
 - [Lifecycle, pause, snapshots and fork](#lifecycle-pause-snapshots-and-fork)
 - [Desktop (computer use)](#desktop-computer-use)
+- [Browsers](#browsers)
 - [Sandboxes for your own users](#sandboxes-for-your-own-users)
 - [Platform APIs](#platform-apis)
 - [Lizard Git from code](#lizard-git-from-code)
@@ -179,6 +180,42 @@ A snapshot restores only in its own project and region. The user who took it and
 ## Desktop (computer use)
 
 The `desktop` template has a graphical desktop with Chromium on `DISPLAY=:1`. `sandbox.desktop.start({ width, height })` starts it and returns `url` (watch and control) and `viewOnlyUrl` (watch only). Both are credentials: never log them, and share `viewOnlyUrl` when someone only needs to look. Then drive it with `screenshot()` (PNG bytes), `click(x, y)`, `moveMouse`, `drag`, `type(text)`, `press('ctrl+l')`, `scroll(direction)` and `openUrl(url)`. Input never goes through a shell. On other templates these calls fail with `DESKTOP_NOT_SUPPORTED`.
+
+## Browsers
+
+Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not every account has them yet: without them the calls fail with `NotFoundError`. `create()` returns once Chrome runs.
+
+```ts
+import { Lizard } from '@lizard-build/sdk'
+import { chromium } from 'playwright'
+
+const lizard = new Lizard({ project: 'my-project' })
+const browser = await lizard.browsers.create({ country: 'us', profile: 'new' })
+try {
+  const chrome = await chromium.connectOverCDP(browser.cdpUrl!)
+  const page = chrome.contexts()[0].pages()[0]   // the first context holds the profile's logins
+  await page.goto('https://example.com')
+  await chrome.close()                           // only disconnects
+} finally {
+  await browser.stop()                           // saves the profile and ends the billing
+}
+```
+
+```python
+from lizard import Lizard
+from playwright.sync_api import sync_playwright
+
+lizard = Lizard(project="my-project")
+with lizard.browsers.create(country="us", profile="new") as browser, sync_playwright() as p:  # stops it at the end
+    page = p.chromium.connect_over_cdp(browser.cdp_url).contexts[0].pages[0]
+    page.goto("https://example.com")
+```
+
+- Puppeteer: `puppeteer.connect({ browserWSEndpoint: browser.cdpUrl })`.
+- Options of `create()` (Python in snake_case): `country` (residential proxy) or `proxy` (your own), `profile`, `size`, `timeoutMinutes` (60), `solveCaptchas` (on), `viewport`, `metadata`, `idempotencyKey`.
+- `lizard.browsers`: `list`, `get`, `stop`, `countries`, `limits`, and `profiles` (`create`, `list`, `get`, `update`, `delete`). On a running browser: `getProxy()`, `rotateProxy()`, `setProxy({ country: 'de' })`, `downloads()`, `download(name)`, `upload(name, data)`.
+- `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: never log them.
+- Prices, trial limits, files and CAPTCHAs are the same as in the CLI: `lizard skills get core --ref sandboxes`, section Browsers. Full guide: https://github.com/lizard-build/lizard-sdk/blob/main/docs/browsers.md
 
 ## Sandboxes for your own users
 

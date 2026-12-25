@@ -330,8 +330,23 @@ const context = chrome.contexts()[0]
 const page = context.pages()[0] ?? await context.newPage()
 ```
 
-- `chrome.close()` only disconnects. The browser is billed until `lizard browser stop` or its time limit (`--timeout`, 1 hour by default, `0` = none). Always stop it when the task ends.
+Without code, drive the page from the shell with `agent-browser` (`npm install -g agent-browser`). `lizard browser` itself has no commands for clicks or typing:
+
+```
+CDP=$(lizard browser cdp <id>)
+agent-browser --cdp "$CDP" open https://example.com
+agent-browser --cdp "$CDP" snapshot -i                    # links, buttons and fields, each with a ref such as e1
+agent-browser --cdp "$CDP" click @e1
+agent-browser --cdp "$CDP" fill @e2 "text"                # then: press Enter
+agent-browser --cdp "$CDP" screenshot page.png
+```
+
+`agent-browser close` only disconnects, as `chrome.close()` does.
+
+- `chrome.close()` only disconnects. The browser is billed until `lizard browser stop` or its time limit (`--timeout`, 1 hour by default, `0` = none). Always stop it when the task ends. `lizard sandbox timeout <id> 30m` gives a running browser a new limit, counted from now.
 - Prices are those of a sandbox of the same size (`-s small|medium|large|big`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
+- **Pro trial:** one Small and one Medium browser at a time, each for up to an hour, and 100 MB of residential proxy traffic in all. Once it is used the proxy stops until the first payment: `launch --country` answers `TRIAL_PROXY_USED`, and in running browsers pages stop loading and `show --json` has `proxyStopped: true`. Tell the user. `launch --no-country`, `--proxy <url>` and, in a running browser, `lizard browser proxy <id> --direct` still work. To save traffic, use `--country` only where the site needs it.
+- `COUNTRY_NOT_AVAILABLE`: no residential address there right now. Try once more, then another country if the task allows it, or ask the user. Do not go on without the proxy unasked: the site then sees a data center address.
 - `--profile <name>` needs a profile that exists; `new` makes one with a random name. One running browser can use a profile at a time (`PROFILE_IN_USE`).
 - `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls or watches the browser. Keep them out of logs, issues and chat.
 - CAPTCHAs are solved automatically unless you pass `--no-captcha`.
