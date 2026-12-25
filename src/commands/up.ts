@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import ora from "ora";
+import ora from "../lib/spinner.js";
 import { Command } from "commander";
 import { execSync } from "child_process";
 import { createTarball } from "../lib/archive.js";

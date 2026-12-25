@@ -308,14 +308,18 @@ Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not ever
 ```
 lizard browser launch --json                              # `cdpUrl` in the answer; takes 2 to 15 s
 lizard browser launch --country us --profile new --json   # residential proxy in the US, a new saved profile
-lizard browser launch --country de --city Berlin          # one city (`lizard browser cities de`)
 lizard browser launch --proxy http://user:pass@host:port  # your own proxy instead
 lizard browser launch --size large                       # small, medium (default), large or big (16 vCPU, 32 GB; paid plans)
 lizard browser list --status running
 lizard browser show <id>                                  # URLs, cost so far, proxy traffic
+lizard browser cdp <id>                                   # only the CDP URL, for scripts: $(lizard browser cdp <id>)
+lizard browser open <id>                                  # the live view in the user's web browser (prints the URL without a display)
 lizard browser proxy <id>                                 # how it goes out and its IP; --rotate, --country, --url, --direct change it
 lizard browser stop <id>                                  # saves the profile, then stops
-lizard browser profile list                               # create, rename, delete too
+lizard browser downloads <id>                             # what it downloaded; `browser download <id> <name> [-o path|-]` saves one
+lizard browser upload <id> ./invoice.pdf                  # up to 25 MB; prints the file's path on the browser's machine
+lizard browser limits                                     # running browsers and the account limit they count toward
+lizard browser profile list                               # create, show, update, rename, delete too
 ```
 
 Connect Playwright and use the browser's own context, which holds the profile's logins; one made with `newContext()` starts empty and is not saved:
@@ -327,11 +331,15 @@ const page = context.pages()[0] ?? await context.newPage()
 ```
 
 - `chrome.close()` only disconnects. The browser is billed until `lizard browser stop` or its time limit (`--timeout`, 1 hour by default, `0` = none). Always stop it when the task ends.
-- Prices are those of a sandbox of the same size (`-s small|medium|large`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
+- Prices are those of a sandbox of the same size (`-s small|medium|large|big`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
 - `--profile <name>` needs a profile that exists; `new` makes one with a random name. One running browser can use a profile at a time (`PROFILE_IN_USE`).
 - `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls or watches the browser. Keep them out of logs, issues and chat.
 - CAPTCHAs are solved automatically unless you pass `--no-captcha`.
-- A browser's id is also a sandbox id: `lizard sandbox files get <id> /root/Downloads/<file> <file>` fetches a download.
+- **Files:** Playwright's `download.saveAs()` cannot reach the browser's disk: use `lizard browser downloads` and `download`. Its `setInputFiles` sends local files by itself, so it needs no upload. Puppeteer takes the path that `lizard browser upload` prints: `input.uploadFile(path)`; so does CDP `DOM.setFileInputFiles`.
+- **Labels and retries:** `launch --label job=crawl-42` (repeat for more, up to 10), then `list --label job=crawl-42` (all must match). `list` gives 50 a page: `--all` follows every page, or pass `nextCursor` back with `--cursor`. `launch --idempotency-key <key>`: a retry with the same key within 24 h answers the first launch's browser, even one that is stopped by now (check `status`), and starts no second one. Ctrl-C or SIGTERM while `launch` waits stops the browser again (exit code `5`, `CANCELLED`); with an idempotency key it stays running.
+- **Place:** `launch --country <cc>` or `--proxy <url>`, not both; `--no-country` goes out directly even when the profile has a country. `profile create shop --country de` and `profile update shop --country us|--no-country` set where a profile's browsers go out from when `launch` names no place.
+- **Viewport:** pages always render at `--viewport` (1920x1080 by default). `--no-fixed-viewport` lets your code emulate another size, `--allow-resizing` lets it resize the window (sites can notice).
+- `list` never prints the URLs; `launch`, `show`, `cdp` and `open` do.
 
 ## Volumes
 
