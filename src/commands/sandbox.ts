@@ -23,7 +23,7 @@ import { success, info, warn, error, isJSONMode, printJSON, table, statusColor, 
 // still rejected before a request was ever sent — codex and interpreter both were. The
 // server validates against the region's actual list and answers with what IS available,
 // so let it.
-const TEMPLATE_HINT = "base, interpreter, codex, claude, opencode, pi, prime, desktop";
+const TEMPLATE_HINT = "base, interpreter, codex, claude, desktop";
 
 // The six machines a sandbox can be, each priced per hour, billed per second by the server. The
 // platform rejects anything else, so the CLI offers exactly these. Mini has no warm pool, so it
@@ -244,7 +244,8 @@ A schedule is set here, when the sandbox is created:
 Each run wakes the sandbox, runs the command or prompt, and puts it back to sleep (files only).
 With no --timeout the sandbox is paused, not deleted, 5 minutes after it starts, and sleeps
 between runs. --timeout 0 keeps it running, and billed, all the time.
-A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, prime).`)
+A prompt needs a sandbox from an agent template (claude or codex). For OpenCode, pi or Prime,
+use -t claude with --agent opencode, pi or prime.`)
     .action(async (opts, cmd: Command) => {
       const scheduleBody = createScheduleBody(opts);
       // The default 5-minute lifetime would delete a scheduled sandbox, and its schedule, before an
@@ -254,13 +255,13 @@ A prompt needs a sandbox from an agent template (claude, codex, opencode, pi, pr
       if (pauseByDefault) opts.onTimeout = "pause";
       let trialLifetime = false;
       // A prompt schedule with no --agent runs the agent the sandbox's template ships, not the
-      // platform's default (codex), which a claude or pi sandbox does not have.
-      if (scheduleBody?.prompt && !scheduleBody.agent && !opts.snapshot && ["claude", "codex", "opencode", "pi", "prime"].includes(opts.template)) {
+      // platform's default (codex), which a claude sandbox does not have.
+      if (scheduleBody?.prompt && !scheduleBody.agent && !opts.snapshot && ["claude", "codex"].includes(opts.template)) {
         scheduleBody.agent = opts.template;
       }
       // Refused before anything is created: the server only finds out once the sandbox runs.
       if (scheduleBody?.prompt && !opts.snapshot && ["base", "interpreter"].includes(opts.template)) {
-        throw new Error(`--prompt needs a sandbox with a coding agent, and the '${opts.template}' template has none. Add -t claude (or codex, opencode, pi, prime), or schedule a --command instead.`);
+        throw new Error(`--prompt needs a sandbox with a coding agent, and the '${opts.template}' template has none. Add -t claude (or codex), or schedule a --command instead.`);
       }
 
       // Let the server check the same draft it will attach before starting a billable sandbox.

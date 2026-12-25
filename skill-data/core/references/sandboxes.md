@@ -27,7 +27,7 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 |---|---|
 | `base` (default) | Python 3.11 on Alpine Linux, nothing else |
 | `interpreter` | Python 3.11 with numpy, pandas, matplotlib, scipy, requests, httpx and IPython; Node 22 and `lizard` |
-| `codex`, `claude`, `opencode`, `pi`, `prime` | One coding agent each (Codex, Claude Code, OpenCode, pi, Prime Agent) on Node 22, with git, python3, ripgrep, curl, jq and `lizard`: see [Coding agents](#coding-agents) |
+| `codex`, `claude` | One coding agent each (Codex, Claude Code) on Node 22, with git, python3, ripgrep, curl, jq and `lizard`: see [Coding agents](#coding-agents) |
 | `desktop` | A graphical desktop with Chromium, plus Codex and `lizard`: see [Desktop](#desktop-computer-use) |
 
 Every template in `us-east-1` also has `gh` (GitHub CLI) and Docker: see [Docker](#docker). A sandbox starts in `us-east-1` unless `--region` names another; with `--volume` or `--snapshot` it starts in their region. An unknown name fails and lists the region's `availableTemplates`. `--with-token` on `sandbox create` signs in the sandbox's own `lizard` with a new key limited to the sandbox's project, deleted with the sandbox (only useful on templates that ship `lizard`; works with any sign-in, a browser `lizard login` included).
@@ -126,7 +126,7 @@ exit code.
 
 ## Coding agents
 
-Run a coding agent in a sandbox made from its template (`-t codex`, `-t claude`, `-t opencode`, `-t pi`, `-t prime`) on the user's own credentials. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. Another template with Node installs the agent at the first prompt, which is slow; one without Node can't run agents.
+Run a coding agent in a sandbox made from the `claude` or `codex` template (`-t claude`, `-t codex`) on the user's own credentials. OpenCode, pi and Prime have no template: use `-t claude` and pass `--agent`; the first prompt installs the agent, so it takes longer. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. A template without Node can't run agents.
 
 - `lizard agents` — your credentials in the linked project (or `-p <project>`) and which agents can run.
   Connect them per project (here or in the dashboard: the project's Sandboxes › Agents); they sign in
@@ -208,8 +208,8 @@ lizard sandbox unschedule <sch_id>
   run. Five failed runs in a row switch the schedule off (`schedules` shows why).
 - Only at creation: a sandbox older than 15 minutes answers `SCHEDULE_ONLY_AT_CREATE` to a new
   schedule; create a new sandbox with one. Its existing schedules can still be changed, run, deleted.
-- `--prompt` needs a sandbox with an agent: create it from `-t claude`, `codex`, `opencode`, `pi`
-  or `prime`. The base template has none (`AGENT_NOT_IN_SANDBOX`); `--command` works anywhere.
+- `--prompt` needs a sandbox with an agent: create it from `-t claude` or `-t codex`
+  (OpenCode, pi and Prime: `-t claude` and `--agent`). The base template has none (`AGENT_NOT_IN_SANDBOX`); `--command` works anywhere.
 - When: `--every` (1m to 30d), `--daily-at HH:MM` (add `--weekdays` for Monday to Friday), or
   `--cron`; `--tz` is the time zone of the last two (UTC otherwise). One of the three.
 - On `create` the run limit is `--run-timeout` and the label `--schedule-name` (create's own
