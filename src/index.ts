@@ -102,6 +102,7 @@ import { registerUnlink } from "./commands/unlink.js";
 import { registerUp } from "./commands/up.js";
 import { registerUpgrade } from "./commands/upgrade.js";
 import { registerVolume } from "./commands/volume.js";
+import { registerSharedVolume } from "./commands/shared-volume.js";
 import { registerWhoami } from "./commands/whoami.js";
 import { registerSupport } from "./commands/support.js";
 import { printSupportInbox, wantsSupportHint, regionAccessHint, SUPPORT_HINT } from "./lib/support.js";
@@ -208,6 +209,7 @@ registerUnlink(program);
 registerUp(program);
 registerUpgrade(program);
 registerVolume(program);
+registerSharedVolume(program);
 registerWhoami(program);
 registerWorkspace(program);
 

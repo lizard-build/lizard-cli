@@ -3,18 +3,30 @@ import ora from "../lib/spinner.js";
 import * as readline from "node:readline";
 import * as p from "@clack/prompts";
 import { Command } from "commander";
-import { api, getBaseURL, streamSSE, withScope } from "../lib/api.js";
+import { api, getBaseURL, withScope } from "../lib/api.js";
 import { openURL } from "../lib/auth.js";
 import { resolveProjectScope, resolveService } from "../lib/resolve.js";
-import { success, error, info, fail, isJSONMode, printJSON, isTTY, link } from "../lib/format.js";
+import { success, info, fail, isJSONMode, printJSON, isTTY, link } from "../lib/format.js";
 import { registerLizardGit, checkoutStatus } from "./git-hosting.js";
+import { streamBuildLogs } from "./up.js";
 
 interface GitHubInstallation {
   id: number;
-  account: { login: string; type: string };
-  htmlUrl: string;
-  repoCount: number | null;
-  privateCount: number | null;
+  // A scoped API key gets installations as { id } only.
+  account?: { login: string; type: string };
+  htmlUrl?: string;
+  repoCount?: number | null;
+  privateCount?: number | null;
+}
+
+/** One `git status` line for an installation; just `installation #id` when the server sent no account. */
+export function installationLine(inst: GitHubInstallation): string {
+  const repoLabel = typeof inst.repoCount === "number"
+    ? chalk.dim(`${inst.repoCount} repos${inst.privateCount ? `, ${inst.privateCount} private` : ""}`)
+    : "";
+  if (!inst.account) return `  ${chalk.dim(`installation #${inst.id}`)}  ${repoLabel}`.trimEnd();
+  const typeLabel = inst.account.type === "Organization" ? "org" : "user";
+  return `  ${chalk.bold(inst.account.login)} ${chalk.dim(`(${typeLabel}, installation #${inst.id})`)}  ${repoLabel}`;
 }
 
 interface GitHubStatus {
@@ -23,6 +35,19 @@ interface GitHubStatus {
   installations?: GitHubInstallation[];
   manageUrl?: string;
   error?: string;
+}
+
+interface ConfigApplyResult {
+  services?: Array<{ id: string; status?: string }>;
+}
+
+/**
+ * Whether config:apply already redeployed the service. The server redeploys a running
+ * app whose branch changed; calling /redeploy as well would cancel that build and build
+ * twice. A crashed, stopped or never-built app still needs /redeploy.
+ */
+export function applyRedeployed(result: ConfigApplyResult | null | undefined, serviceId: string): boolean {
+  return result?.services?.find((s) => s.id === serviceId)?.status === "running";
 }
 
 export function registerGit(program: Command) {
@@ -105,67 +130,60 @@ export function registerGit(program: Command) {
       const serviceId = svc.id;
       const serviceName = svc.name ?? serviceArg;
 
+      // The newest build before the switch, so the build this checkout starts can be told apart.
+      const before = await api
+        .get<{ builds?: Array<{ id: string }> }>(`/api/apps/${serviceId}`)
+        .catch(() => null);
+      const previousBuildId = before?.builds?.[0]?.id ?? null;
+
       // Patch the branch
       const spinner = ora(`Switching ${chalk.bold(serviceName)} to branch ${chalk.cyan(branch)}...`).start();
-      await api.post(withScope(`/api/projects/${projectId}/config:apply`, scope), {
+      const applied = await api.post<ConfigApplyResult>(withScope(`/api/projects/${projectId}/config:apply`, scope), {
         services: [{ name: serviceName, branch }],
       });
       spinner.succeed(`Branch set to ${chalk.cyan(branch)}`);
 
-      // Trigger redeploy — the endpoint returns the freshly created Build
-      // record; using its id avoids racing against a previous build.
-      const deploySpinner = ora("Starting redeploy...").start();
-      const build = await api.post<{ id?: string }>(
-        withScope(`/api/apps/${serviceId}/redeploy`, scope),
-        undefined,
-        { "X-Deploy-Source": "cli" },
-      );
-      deploySpinner.stop();
-
-      if (opts.detach || isJSONMode()) {
-        if (isJSONMode()) printJSON({ id: serviceId, buildId: build?.id, branch, status: "deploying" });
-        else success(`Redeploy started on branch ${chalk.cyan(branch)}`);
-        return;
+      let buildId: string | null = null;
+      if (!applyRedeployed(applied, serviceId)) {
+        // Trigger redeploy — the endpoint returns the freshly created Build
+        // record; using its id avoids racing against a previous build.
+        const deploySpinner = ora("Starting redeploy...").start();
+        const build = await api.post<{ id?: string }>(
+          withScope(`/api/apps/${serviceId}/redeploy`, scope),
+          undefined,
+          { "X-Deploy-Source": "cli" },
+        );
+        deploySpinner.stop();
+        buildId = build?.id ?? null;
       }
 
-      info(`Redeploying ${chalk.bold(serviceName)} on ${chalk.cyan(branch)}...`);
-
-      let buildId: string | null = build?.id ?? null;
-      // Fallback for older servers that respond without a Build record.
+      // config:apply started the build itself (or an older server sent no Build record):
+      // wait for a build newer than the one before the switch.
       for (let i = 0; !buildId && i < 30; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         try {
           const app = await api.get<{ builds?: Array<{ id: string; status: string }> }>(`/api/apps/${serviceId}`);
           const latest = app.builds?.[0];
-          if (latest && ["building", "deploying", "running", "failed"].includes(latest.status)) {
+          if (latest && latest.id !== previousBuildId) {
             buildId = latest.id;
             break;
           }
         } catch {}
       }
 
-      if (buildId) {
-        await streamSSE(`/api/builds/${buildId}/logs`, (event, data) => {
-          if (event === "done" || event === "error") {
-            if (event === "error") error(`Build failed: ${data}`);
-            return false;
-          }
-          try {
-            const parsed = JSON.parse(data);
-            process.stdout.write((typeof parsed === "string" ? parsed : (parsed.line ?? data)) + "\n");
-          } catch {
-            process.stdout.write(data + "\n");
-          }
-          return true;
-        });
+      if (!buildId) throw new Error("No new build started. Check the service with `lizard ps`, then run `lizard redeploy`.");
+
+      if (opts.detach || isJSONMode()) {
+        if (isJSONMode()) printJSON({ id: serviceId, buildId, branch, status: "deploying" });
+        else success(`Redeploy started on branch ${chalk.cyan(branch)}`);
+        return;
       }
 
-      const app = await api.get<{ status: string; domain?: string }>(`/api/apps/${serviceId}`);
-      if (app.status === "running") {
-        success(`Deployed! ${app.domain ? chalk.cyan(`https://${app.domain}`) : ""}`);
-      } else {
-        error("Deploy failed");
-      }
+      info(`Redeploying ${chalk.bold(serviceName)} on ${chalk.cyan(branch)}...`);
+
+      // The build's own result decides, as in `lizard up`: after a failed build the app stays
+      // "running" on its previous version.
+      await streamBuildLogs(serviceId, false, buildId);
     });
 
   // lizard git status
@@ -205,13 +223,7 @@ export function registerGit(program: Command) {
       if (githubStatus.installed) {
         info(`GitHub App: ${chalk.green("connected")}`);
         const installs = githubStatus.installations ?? [];
-        for (const inst of installs) {
-          const typeLabel = inst.account.type === "Organization" ? "org" : "user";
-          const repoLabel = inst.repoCount !== null
-            ? chalk.dim(`${inst.repoCount} repos${inst.privateCount ? `, ${inst.privateCount} private` : ""}`)
-            : "";
-          info(`  ${chalk.bold(inst.account.login)} ${chalk.dim(`(${typeLabel}, installation #${inst.id})`)}  ${repoLabel}`);
-        }
+        for (const inst of installs) info(installationLine(inst));
         const manageUrl = githubStatus.manageUrl ?? `https://github.com/apps/lizard-app/installations/select_target`;
         info(chalk.dim(`  Manage: ${link(manageUrl)}`));
       } else {

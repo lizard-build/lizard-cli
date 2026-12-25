@@ -72,17 +72,7 @@ export function registerDomain(program: Command) {
           return;
         }
 
-        const result = await api
-          .post<DomainResponse>(`/api/apps/${service.id}/domains`, { generate: true })
-          .catch((err: any) => {
-            if (err?.status === 404) {
-              throw new Error(
-                "Domain endpoint not yet implemented. The API needs " +
-                  "`POST /api/apps/{id}/domains` with body { generate: true }.",
-              );
-            }
-            throw err;
-          });
+        const result = await api.post<DomainResponse>(`/api/apps/${service.id}/domains`, { generate: true });
 
         if (isJSONMode()) {
           printJSON(result);
@@ -119,12 +109,6 @@ export function registerDomain(program: Command) {
           force: opts.force,
         })
         .catch((err: any) => {
-          if (err?.status === 404) {
-            throw new Error(
-              "Domain endpoint not yet implemented. The API needs " +
-                "`POST /api/apps/{id}/domains` with body { hostname }.",
-            );
-          }
           // Domain already in use. When the server says it's reclaimable
           // (you own the holding app, or DNS-verified the apex) point the
           // user at --force; otherwise let the server's message surface.
@@ -245,17 +229,7 @@ export function registerDomain(program: Command) {
       const projectId = await resolveProjectId(opts.project);
       const service = await getActiveService(opts.service, projectId);
 
-      const result = await api
-        .post<DomainResponse>(`/api/apps/${service.id}/domains`, { generate: true })
-        .catch((err: any) => {
-          if (err?.status === 404) {
-            throw new Error(
-              "Domain endpoint not yet implemented. The API needs " +
-                "`POST /api/apps/{id}/domains` with body { generate: true }.",
-            );
-          }
-          throw err;
-        });
+      const result = await api.post<DomainResponse>(`/api/apps/${service.id}/domains`, { generate: true });
 
       if (isJSONMode()) {
         printJSON(result);
@@ -358,17 +332,8 @@ export function registerDomain(program: Command) {
         if (p.isCancel(confirm) || !confirm) process.exit(5);
       }
 
-      await api
-        .delete(`/api/apps/${service.id}/domains/${encodeURIComponent(hostname)}`)
-        .catch((err: any) => {
-          if (err?.status === 404) {
-            throw new Error(
-              "Domain delete endpoint not yet implemented. The API needs " +
-                "`DELETE /api/apps/{id}/domains/{hostname}`.",
-            );
-          }
-          throw err;
-        });
+      // Domains are stored lowercased and the DELETE route compares the path as given.
+      await api.delete(`/api/apps/${service.id}/domains/${encodeURIComponent(hostname.trim().toLowerCase())}`);
 
       if (isJSONMode()) {
         printJSON({ domain: hostname, status: "deleted" });

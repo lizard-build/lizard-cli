@@ -71,7 +71,8 @@ export function registerRestart(program: Command) {
       // before the restart. Not fatal if it fails: undefined baseline still
       // works (any non-null restartedAt reported afterwards counts as new).
       let baselineRestartedAt: AppSnapshot["restartedAt"] = null;
-      if (opts.wait) {
+      const detached = !opts.wait && (opts.detach || isJSONMode());
+      if (!detached) {
         try {
           const before = await api.get<AppSnapshot>(`/api/apps/${id}`);
           baselineRestartedAt = before.restartedAt ?? null;
@@ -112,36 +113,19 @@ export function registerRestart(program: Command) {
         return;
       }
 
+      // A restart changes only deployStatus (status stays "running"), so the same attempt
+      // tracking as --wait decides, with the platform's answer and no exit-code surprises.
       const waitSpinner = ora("Restarting...").start();
-
-      let finalStatus: string | undefined;
-      let domain: string | undefined;
-      for (let i = 0; i < 60; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
-        try {
-          const app = await api.get<{ status: string; domain?: string }>(
-            `/api/apps/${id}`,
-          );
-          domain = app.domain;
-          if (app.status === "running") {
-            finalStatus = "running";
-            break;
-          }
-          if (app.status === "failed" || app.status === "error") {
-            finalStatus = app.status;
-            break;
-          }
-        } catch {}
-      }
-
+      const result = await waitForAppReady(id!, baselineRestartedAt, { timeoutMs });
       waitSpinner.stop();
 
-      if (finalStatus === "running") {
-        success(`Restarted! ${domain ? chalk.cyan(`https://${domain}`) : ""}`);
-      } else if (finalStatus) {
-        error("Restart failed");
-      } else {
+      if (result.ok) {
+        success(`Restarted! ${result.domain ? chalk.cyan(`https://${result.domain}`) : ""}`);
+      } else if (result.status === "timeout") {
         info(chalk.dim(`Still restarting — check status with: ${psHint}`));
+      } else {
+        error(`Restart failed (${result.status})`);
+        process.exitCode = 1;
       }
     });
 }

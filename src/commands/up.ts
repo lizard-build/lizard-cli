@@ -31,6 +31,8 @@ interface App {
   repoUrl?: string;
   branch?: string;
   sourceType?: string;
+  /** In-flight operation (idle, building, deploying, restarting, failed); `status` is the live state. */
+  deployStatus?: string;
   builds?: Array<{ id: string; status: string }>;
 }
 
@@ -418,11 +420,17 @@ export async function streamBuildLogs(appId: string, ciMode: boolean = false, kn
   // a terminal status, with a hard cap so we don't loop forever.
   const deadline = Date.now() + 15 * 60 * 1000; // 15 min max
   let buildFailed = false;
+  // Log characters already shown: every connection replays the build's log from the start
+  // (it only grows), so a reconnect skips what was printed before.
+  let shown = 0;
+  let over = false;
   while (Date.now() < deadline) {
-    let dropped = false;
+    let ended = false;
+    let received = 0;
     try {
       await streamSSE(`/api/builds/${buildId}/logs`, (event, data) => {
         if (event === "done" || event === "error") {
+          ended = true;
           if (event === "error") {
             buildFailed = true;
             emitBuildError(data);
@@ -430,22 +438,28 @@ export async function streamBuildLogs(appId: string, ciMode: boolean = false, kn
           else emitBuildDone();
           return false;
         }
-        emitBuildLine(data);
+        let text: unknown = data;
+        try { text = JSON.parse(data); } catch {}
+        if (typeof text !== "string") { emitBuildLine(data); return true; }
+        const start = received;
+        received += text.length;
+        if (received <= shown) return true;
+        const fresh = start < shown ? text.slice(shown - start) : text;
+        shown = received;
+        emitBuildLine(JSON.stringify(fresh));
         return true;
       });
-    } catch {
-      dropped = true;
-    }
+    } catch {}
+    if (ended) { over = true; break; }
 
-    // Whether we got a clean SSE end or a dropped connection, check the
-    // build state — terminal status means we stop reconnecting.
+    // The stream ended without the build's result: a dropped connection, or the server's
+    // 10-minute cap on one stream. Reconnect until the build itself is over.
     try {
       const build = await api.get<{ status: string }>(`/api/builds/${buildId}`);
       if (build.status === "failed") buildFailed = true;
-      if (build.status === "done" || build.status === "failed") break;
+      if (build.status === "done" || build.status === "failed" || build.status === "cancelled") { over = true; break; }
     } catch {}
 
-    if (!dropped) break; // clean SSE end — don't reconnect
     await sleep(2000);
   }
 
@@ -456,7 +470,10 @@ export async function streamBuildLogs(appId: string, ciMode: boolean = false, kn
   if (ciMode) return;
 
   const app = await api.get<App>(`/api/apps/${appId}`);
-  if (app.status === "running") {
+  // An app that already ran keeps status "running" (its previous version) while a new build
+  // is still going or after its deploy failed: deployStatus says which.
+  const deploying = !over || app.deployStatus === "building" || app.deployStatus === "deploying";
+  if (app.status === "running" && !deploying && app.deployStatus !== "failed") {
     if (isJSONMode()) {
       process.stdout.write(
         JSON.stringify({
@@ -468,7 +485,7 @@ export async function streamBuildLogs(appId: string, ciMode: boolean = false, kn
     } else {
       success(`Deployed! ${app.domain ? chalk.cyan(`https://${app.domain}`) : ""}`);
     }
-  } else if (app.status === "failed") {
+  } else if (app.status === "failed" || app.deployStatus === "failed") {
     process.exitCode = 1;
     if (isJSONMode()) {
       process.stdout.write(
@@ -477,7 +494,7 @@ export async function streamBuildLogs(appId: string, ciMode: boolean = false, kn
     } else {
       error("Deploy failed. Check logs with `lizard logs --build`");
     }
-  } else if (app.status === "deploying") {
+  } else if (app.status === "deploying" || deploying) {
     if (isJSONMode()) {
       process.stdout.write(
         JSON.stringify({ event: "deploying", status: "deploying" }) + "\n",

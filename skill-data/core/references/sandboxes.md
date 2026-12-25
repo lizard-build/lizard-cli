@@ -16,7 +16,9 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 - [Schedules (wake, run, sleep)](#schedules-wake-run-sleep)
 - [Environments (what a new sandbox starts with)](#environments-what-a-new-sandbox-starts-with)
 - [Desktop (computer use)](#desktop-computer-use)
+- [Browsers](#browsers)
 - [Volumes](#volumes)
+- [Shared volumes](#shared-volumes)
 - [Snapshots and pause/resume](#snapshots-and-pauseresume)
 
 ## Templates
@@ -25,7 +27,7 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 |---|---|
 | `base` (default) | Python 3.11 on Alpine Linux, nothing else |
 | `interpreter` | Python 3.11 with numpy, pandas, matplotlib, scipy, requests, httpx and IPython; Node 22 and `lizard` |
-| `codex`, `claude`, `opencode`, `pi`, `prime` | One coding agent each (Codex, Claude Code, OpenCode, pi, Prime Agent) on Node 22, with git, python3, ripgrep, curl, jq and `lizard`: see [Coding agents](#coding-agents) |
+| `codex`, `claude` | One coding agent each (Codex, Claude Code) on Node 22, with git, python3, ripgrep, curl, jq and `lizard`: see [Coding agents](#coding-agents) |
 | `desktop` | A graphical desktop with Chromium, plus Codex and `lizard`: see [Desktop](#desktop-computer-use) |
 
 Every template in `us-east-1` also has `gh` (GitHub CLI) and Docker: see [Docker](#docker). A sandbox starts in `us-east-1` unless `--region` names another; with `--volume` or `--snapshot` it starts in their region. An unknown name fails and lists the region's `availableTemplates`. `--with-token` on `sandbox create` signs in the sandbox's own `lizard` with a new key limited to the sandbox's project, deleted with the sandbox (only useful on templates that ship `lizard`; works with any sign-in, a browser `lizard login` included).
@@ -63,7 +65,7 @@ lizard sandbox files rm <id> <path>
 
 ## Ports
 
-`lizard sandbox expose <id> <port> --json` publishes a port inside the sandbox on an HTTPS URL, `https://<id>-<port>.sandbox.<region>.onlizard.com/?lizard_token=…`; `lizard sandbox unexpose <id> <port>` removes it. One token opens every port of that sandbox, so treat the URL like a password. The server can listen on `127.0.0.1` or `0.0.0.0`.
+`lizard sandbox expose <id> <port> --json` publishes a port inside the sandbox on an HTTPS URL, `https://<id>-<port>.sandbox.<region>.onlizard.com/?lizard_token=…`; `lizard sandbox unexpose <id> <port>` removes it. One token opens every exposed port of that sandbox, so treat the URL like a password. A port you have not exposed answers `403`, with or without the token. The server can listen on `127.0.0.1` or `0.0.0.0`.
 
 - A browser opening the URL trades the token for a cookie and is redirected, so the link just works.
 - `curl` gets an empty `302`, and `curl -L` without a cookie jar gets `401`. From a script send the header instead: `curl -H "X-Lizard-Access-Token: <accessToken>" https://<hostname>/` (both come in the `--json` output), or keep cookies: `curl -sL -c jar -b jar '<url>'`.
@@ -124,7 +126,7 @@ exit code.
 
 ## Coding agents
 
-Run a coding agent in a sandbox made from its template (`-t codex`, `-t claude`, `-t opencode`, `-t pi`, `-t prime`) on the user's own credentials. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. Another template with Node installs the agent at the first prompt, which is slow; one without Node can't run agents.
+Run a coding agent in a sandbox made from the `claude` or `codex` template (`-t claude`, `-t codex`) on the user's own credentials. OpenCode, pi and Prime have no template: use `-t claude` and pass `--agent`; the first prompt installs the agent, so it takes longer. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. A template without Node can't run agents.
 
 - `lizard agents` — your credentials in the linked project (or `-p <project>`) and which agents can run.
   Connect them per project (here or in the dashboard: the project's Sandboxes › Agents); they sign in
@@ -174,11 +176,11 @@ it back to sleep. You pay only while it is awake; files in `/workspace` carry ov
 
 ```bash
 # A schedule is set when the sandbox is created (an existing sandbox takes no new one):
-lizard sandbox create --timeout 0 --every 10m --command "python3 /workspace/job.py"
-lizard sandbox create -t claude --timeout 0 --every 5m --prompt "Continue the research in /workspace/research; append findings to notes.md"
-lizard sandbox create --timeout 0 --daily-at 09:00 --weekdays --tz Europe/Berlin --command "./report.sh"
-lizard sandbox create --timeout 0 --cron "0 */6 * * *" --command "./sync.sh"
-lizard sandbox create -e staging --timeout 0 --every 1h --command "./check.sh"   # with an environment's variables
+lizard sandbox create --every 10m --command "python3 /workspace/job.py"
+lizard sandbox create -t claude --every 5m --prompt "Continue the research in /workspace/research; append findings to notes.md"
+lizard sandbox create --daily-at 09:00 --weekdays --tz Europe/Berlin --command "./report.sh"
+lizard sandbox create --cron "0 */6 * * *" --command "./sync.sh"
+lizard sandbox create -e staging --every 1h --command "./check.sh"   # with an environment's variables
 lizard sandbox schedule <id> --every 10m --command "..."   # only in the sandbox's first 15 minutes
 lizard sandbox schedules [<id>]                 # list, with next and last run
 lizard sandbox schedule-show <sch_id>           # one schedule, with the full prompt or command
@@ -206,8 +208,8 @@ lizard sandbox unschedule <sch_id>
   run. Five failed runs in a row switch the schedule off (`schedules` shows why).
 - Only at creation: a sandbox older than 15 minutes answers `SCHEDULE_ONLY_AT_CREATE` to a new
   schedule; create a new sandbox with one. Its existing schedules can still be changed, run, deleted.
-- `--prompt` needs a sandbox with an agent: create it from `-t claude`, `codex`, `opencode`, `pi`
-  or `prime`. The base template has none (`AGENT_NOT_IN_SANDBOX`); `--command` works anywhere.
+- `--prompt` needs a sandbox with an agent: create it from `-t claude` or `-t codex`
+  (OpenCode, pi and Prime: `-t claude` and `--agent`). The base template has none (`AGENT_NOT_IN_SANDBOX`); `--command` works anywhere.
 - When: `--every` (1m to 30d), `--daily-at HH:MM` (add `--weekdays` for Monday to Friday), or
   `--cron`; `--tz` is the time zone of the last two (UTC otherwise). One of the three.
 - On `create` the run limit is `--run-timeout` and the label `--schedule-name` (create's own
@@ -219,7 +221,11 @@ lizard sandbox unschedule <sch_id>
   (`SCHEDULE_CREATOR_ONLY`); anyone in the project may switch it off, rename or delete it.
 - At most 50 schedules per account (`SCHEDULE_LIMIT`); the last 200 runs of each are kept. Not on
   every account yet: `SCHEDULES_NOT_ENABLED`.
-- Keep the sandbox from expiring: create it with `--timeout 0`.
+- With a schedule and no `--timeout`, create pauses the sandbox 5 minutes after it starts instead of
+  deleting it, and it sleeps between runs (as `--on-timeout pause`). `--timeout 0` keeps it running,
+  and billed, all the time: a run puts back to sleep only a sandbox it woke. On the Pro trial it is
+  deleted after 1 hour, schedule included.
+- `sandbox schedule <id>` does not change the lifetime: create that sandbox with `--on-timeout pause`.
 
 ## Environments (what a new sandbox starts with)
 
@@ -295,6 +301,46 @@ lizard sandbox exec <id> -- lizard-desktop screenshot --path   # writes the PNG 
 
 `lizard-desktop screenshot` prints the PNG as base64 wrapped at 76 columns; the `grep` keeps only those lines (in a terminal it drops the `$ <cmd>` header `sandbox exec` prints). Use `--path` to save the PNG, then download that path with `lizard sandbox files get <id> <remote-path> screen.png`. `files put` and `files get` preserve binary files.
 
+## Browsers
+
+Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not every account has them yet: without them every command answers `BROWSERS_NOT_AVAILABLE`.
+
+```
+lizard browser launch --json                              # `cdpUrl` in the answer; takes 2 to 15 s
+lizard browser launch --country us --profile new --json   # residential proxy in the US, a new saved profile
+lizard browser launch --proxy http://user:pass@host:port  # your own proxy instead
+lizard browser launch --size large                       # small, medium (default), large or big (16 vCPU, 32 GB; paid plans)
+lizard browser list --status running
+lizard browser show <id>                                  # URLs, cost so far, proxy traffic
+lizard browser cdp <id>                                   # only the CDP URL, for scripts: $(lizard browser cdp <id>)
+lizard browser open <id>                                  # the live view in the user's web browser (prints the URL without a display)
+lizard browser proxy <id>                                 # how it goes out and its IP; --rotate, --country, --url, --direct change it
+lizard browser stop <id>                                  # saves the profile, then stops
+lizard browser downloads <id>                             # what it downloaded; `browser download <id> <name> [-o path|-]` saves one
+lizard browser upload <id> ./invoice.pdf                  # up to 25 MB; prints the file's path on the browser's machine
+lizard browser limits                                     # running browsers and the account limit they count toward
+lizard browser profile list                               # create, show, update, rename, delete too
+```
+
+Connect Playwright and use the browser's own context, which holds the profile's logins; one made with `newContext()` starts empty and is not saved:
+
+```ts
+const chrome = await chromium.connectOverCDP(cdpUrl)
+const context = chrome.contexts()[0]
+const page = context.pages()[0] ?? await context.newPage()
+```
+
+- `chrome.close()` only disconnects. The browser is billed until `lizard browser stop` or its time limit (`--timeout`, 1 hour by default, `0` = none). Always stop it when the task ends.
+- Prices are those of a sandbox of the same size (`-s small|medium|large|big`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
+- `--profile <name>` needs a profile that exists; `new` makes one with a random name. One running browser can use a profile at a time (`PROFILE_IN_USE`).
+- `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls or watches the browser. Keep them out of logs, issues and chat.
+- CAPTCHAs are solved automatically unless you pass `--no-captcha`.
+- **Files:** Playwright's `download.saveAs()` cannot reach the browser's disk: use `lizard browser downloads` and `download`. Its `setInputFiles` sends local files by itself, so it needs no upload. Puppeteer takes the path that `lizard browser upload` prints: `input.uploadFile(path)`; so does CDP `DOM.setFileInputFiles`.
+- **Labels and retries:** `launch --label job=crawl-42` (repeat for more, up to 10), then `list --label job=crawl-42` (all must match). `list` gives 50 a page: `--all` follows every page, or pass `nextCursor` back with `--cursor`. `launch --idempotency-key <key>`: a retry with the same key within 24 h answers the first launch's browser, even one that is stopped by now (check `status`), and starts no second one. Ctrl-C or SIGTERM while `launch` waits stops the browser again (exit code `5`, `CANCELLED`); with an idempotency key it stays running.
+- **Place:** `launch --country <cc>` or `--proxy <url>`, not both; `--no-country` goes out directly even when the profile has a country. `profile create shop --country de` and `profile update shop --country us|--no-country` set where a profile's browsers go out from when `launch` names no place.
+- **Viewport:** pages always render at `--viewport` (1920x1080 by default). `--no-fixed-viewport` lets your code emulate another size, `--allow-resizing` lets it resize the window (sites can notice).
+- `list` never prints the URLs; `launch`, `show`, `cdp` and `open` do.
+
 ## Volumes
 
 Use `lizard volume create <name> --size <gb> --project <project>` for persistent sandbox storage. Names are unique within a project; use lowercase letters, digits and dashes (up to 64 characters). Pass the name to `lizard sandbox create --volume <name>`. New volumes default to 5 GB and allow 1–50 GB, or up to 1,000 GB (1 TB) on Pro 5x, Pro 10x and Pro 25x. The CLI reads the server's current size limits before creating a volume; a server config override may change the maximum. Existing larger volumes keep their size. Storage charges cover used bytes, not the whole allocation.
@@ -312,6 +358,32 @@ lizard sandbox create --volume <name>                         # attach at create
 A volume attaches to one sandbox at a time (409 `Volume is already attached to another sandbox`); a paused sandbox keeps its volume. A workspace holds 200 GB of volumes by default, and at least 1 TB on Pro 5x, Pro 10x and Pro 25x (`volume_quota_exceeded`). For a deployed service's volume, see `lizard volume create <name> --service <svc>` in the core guide.
 
 `volume resize` is online: an attached sandbox keeps running, and its `/workspace` shows the new size right away. A volume grown while detached gets the new size when a sandbox next mounts it. A volume grows but does not shrink: asking for less fails with `volume_shrink_unsupported`. Older volumes are the exception: they can shrink if at least 10% of the new size stays free (`volume_too_full_to_shrink` otherwise). The size limit (`volume_too_large`) and the workspace's volume quota apply as at create. `The volume is not ready` (HTTP 409) right after create means retry in a few seconds.
+
+## Shared volumes
+
+A shared volume is one disk that several running sandboxes of a project mount at the same time, read/write or read-only. It attaches to a sandbox that is already running, at any path. `us-east-1` only.
+
+```
+lizard shared-volume create team --size 20
+lizard shared-volume attach team <sandbox-id> --path /mnt/team [--read-only]
+lizard shared-volume list                    # and which sandboxes mount each one
+lizard shared-volume show team
+lizard shared-volume detach team <sandbox-id>   # unmounts (pending writes are saved first)
+lizard shared-volume rm team                 # refused while attached; deletes the data. Without a terminal it does not ask
+```
+
+The same over HTTP: `POST /api/shared-volumes {"projectId", "name", "sizeGb", "region": "us-east-1"}`, `POST /api/sandboxes/<id>/shared-volumes {"volumeId", "path", "readOnly"?}`, `DELETE /api/sandboxes/<id>/shared-volumes/<volumeId>`, `DELETE /api/shared-volumes/<id>`. A sandbox's own key cannot create, delete, attach or detach (403 `SHARED_VOLUME_SANDBOX_KEY`).
+
+- **When to use which:** a shared volume for large files several sandboxes read, or to pass results between them. It is reached over the network: large files go at tens of MB/s, and many small files (`node_modules`, git checkouts, compiling) are many times slower than on the sandbox's own disk, so keep those local.
+- **Size and price:** 1 to 100 GB, fixed at create. The whole size is billed as storage from create to delete, used or not. Up to 20 volumes and 200 GB per account; 2 volumes and 10 GB before the first payment (409 `SHARED_VOLUME_LIMIT`).
+- **One copy, no backups:** keep nothing on it that cannot be made again. A sandbox snapshot does not include its files.
+- Changes made in one sandbox show in another when the file is opened again (close-to-open), not byte by byte as they happen. Use `flock` or `fcntl` locks to coordinate writers: they work across sandboxes. An exclusive lock needs the lock file open for writing, so write `( flock 9; your-command ) 9>>/mnt/team/.lock`: `flock /mnt/team/.lock your-command` opens it read-only and fails with `Bad file descriptor`.
+- Files keep their owners: `chown`, `tar -x` as root and Postgres data directories work as on a local disk. A new volume's top directory belongs to uid 1000 (`user`), so both root and `user` can write there. Setuid bits and device files on a shared volume have no effect in any sandbox.
+- **A full volume shows up at `fsync()` or `close()`, not at `write()`.** Writes are cached and sent later, so `write()` succeeds and `No space left on device` (`ENOSPC`) comes from the `fsync()` or `close()` that sends them; until then `ls -l` may even show the whole file. Check the result of `close()` (and `fsync()` where the data matters), or watch `df -h /mnt/team`; a program that ignores it loses the data that did not fit.
+- If the volume stops answering for about a minute, file operations on it fail with `Input/output error` instead of hanging; it recovers by itself when the volume is back.
+- Read-only is enforced on the volume's side: remounting it read-write in the sandbox does not make it writable.
+- The mount is the sandbox's own: its access works only from that sandbox. A pause ends it; after `sandbox resume` it is mounted again by itself, usually within seconds. Until then the path is an ordinary folder on the sandbox's own disk: wait for `mountpoint -q /mnt/team` before writing there.
+- A sandbox and its shared volume must be in the same region (409 `SHARED_VOLUME_REGION`). 409 `SHARED_VOLUME_NODE` means this sandbox's server cannot reach the volume: start a new sandbox and attach it there.
 
 ## Snapshots and pause/resume
 

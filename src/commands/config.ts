@@ -54,21 +54,19 @@ export function registerConfig(program: Command) {
           return;
         }
 
-        const changed = [
-          ...(result.services || []).filter((s: any) => s.changed?.length > 0),
-          ...(result.addons || []).filter((a: any) => a.changed?.length > 0),
+        // The platform answers with the full rows of every service and addon the file names
+        // (no per-field `changed` list), so show those, with their changed fields when given.
+        const touched = [
+          ...(result.services || []).map((s: any) => ({ name: s.name ?? s.id, changed: s.changed })),
+          ...(result.addons || []).map((a: any) => ({ name: a.instanceName ?? a.name ?? a.id, changed: a.changed })),
         ];
 
-        if (changed.length === 0) {
+        if (touched.length === 0) {
           success("Config applied — nothing changed");
         } else {
           success(`Config applied (revision ${result.revision})`);
-          for (const svc of result.services || []) {
-            if (svc.changed?.length > 0) {
-              console.log(
-                `  ${chalk.cyan(svc.name)}: ${svc.changed.join(", ")}`,
-              );
-            }
+          for (const t of touched) {
+            console.log(`  ${chalk.cyan(t.name)}${Array.isArray(t.changed) && t.changed.length > 0 ? `: ${t.changed.join(", ")}` : ""}`);
           }
         }
       } catch (e: any) {

@@ -113,8 +113,8 @@ describe("option parsing", () => {
   });
   test("create body: only what was asked, country lowercased, no captchas only when off", () => {
     expect(browserCreateBody({})).toEqual({});
-    expect(browserCreateBody({ captchas: true })).toEqual({});
-    expect(browserCreateBody({ country: "US", profile: "new", size: "large", timeout: 0, captchas: false, viewport: { width: 1280, height: 720 } }, "proj1"))
+    expect(browserCreateBody({ captcha: true })).toEqual({});
+    expect(browserCreateBody({ country: "US", profile: "new", size: "large", timeout: 0, captcha: false, viewport: { width: 1280, height: 720 } }, "proj1"))
       .toEqual({ projectId: "proj1", country: "us", profile: "new", size: "large", timeoutMinutes: 0, solveCaptchas: false, viewport: { width: 1280, height: 720 } });
   });
   test("create body: refuses --country with --proxy, a bad country or proxy URL", () => {
@@ -128,7 +128,7 @@ describe("option parsing", () => {
 describe("lizard browser create", () => {
   test("posts the flags and prints id, profile, proxy and both URLs", async () => {
     routes({ "POST /api/browsers": () => reply(201, running) });
-    await run(["create", "--country", "us", "--profile", "new", "--timeout", "2h", "--no-captchas", "--viewport", "1280x720", "-s", "small"]);
+    await run(["create", "--country", "us", "--profile", "new", "--timeout", "2h", "--no-captcha", "--viewport", "1280x720", "-s", "small"]);
     expect(calls()[0].body).toEqual({ country: "us", profile: "new", timeoutMinutes: 120, solveCaptchas: false, viewport: { width: 1280, height: 720 }, size: "small" });
     expect(err()).toContain("Browser sbx1 running");
     expect(err()).toContain("Profile: calm-otter (bprof_abc)");
@@ -154,7 +154,7 @@ describe("lizard browser create", () => {
 
   test("a bare 404 means Browsers are off for the account", async () => {
     routes({ "POST /api/browsers": () => reply(404, { error: "Not found" }) });
-    await expect(run(["create"])).rejects.toMatchObject({ status: 404, code: "BROWSERS_NOT_ENABLED", message: "Browsers are not enabled for this account" });
+    await expect(run(["create"])).rejects.toMatchObject({ status: 404, code: "BROWSERS_NOT_AVAILABLE", message: "Lizard Browsers are not available on this account yet." });
   });
 
   test("a 404 that names what is missing stays as it is", async () => {
@@ -253,7 +253,7 @@ describe("lizard browser list / get / stop / cdp / open / countries", () => {
     routes({ "GET /api/browsers/countries": () => reply(200, { countries: [{ code: "us", name: "United States" }, { code: "de", name: "Germany" }], proxyPricePerGb: 4, proxiesAvailable: true }) });
     await run(["countries"]);
     expect(out()).toMatch(/us\s+United States/);
-    expect(err()).toContain("$4/GB");
+    expect(err()).toContain("$4 per GB");
   });
 });
 
@@ -300,12 +300,12 @@ describe("lizard browser profile", () => {
     routes({ "DELETE /api/browser-profiles/my%20profile": () => reply(200, { ok: true }) });
     setJSONMode(true);
     await run(["profile", "delete", "my profile"]);
-    expect(JSON.parse(out())).toEqual({ ref: "my profile", deleted: true });
+    expect(JSON.parse(out())).toEqual({ deleted: "my profile" });
   });
 
   test("a bare 404 on profiles also says Browsers are off", async () => {
     routes({ "GET /api/browser-profiles": () => reply(404, { error: "Not found" }) });
-    await expect(run(["profiles"])).rejects.toMatchObject({ code: "BROWSERS_NOT_ENABLED" });
+    await expect(run(["profiles"])).rejects.toMatchObject({ code: "BROWSERS_NOT_AVAILABLE" });
   });
 });
 
@@ -342,10 +342,10 @@ describe("new Browsers API pieces: pure parts", () => {
     expect(proxyChangeBody({ rotate: true })).toEqual({ rotate: true });
     expect(proxyChangeBody({ country: "DE" })).toEqual({ country: "de" });
     expect(proxyChangeBody({ direct: true })).toEqual({ mode: "direct" });
-    expect(proxyChangeBody({ custom: "socks5://u:p@h:1" })).toEqual({ proxy: "socks5://u:p@h:1" });
+    expect(proxyChangeBody({ url: "socks5://u:p@h:1" })).toEqual({ proxy: "socks5://u:p@h:1" });
     expect(() => proxyChangeBody({ rotate: true, direct: true })).toThrow(/one of/);
     expect(() => proxyChangeBody({ country: "deu" })).toThrow(/2-letter/);
-    expect(() => proxyChangeBody({ custom: "ftp://h" })).toThrow(/socks5/);
+    expect(() => proxyChangeBody({ url: "ftp://h" })).toThrow(/socks5/);
   });
   test("download target: the name here, -o file, -o folder; never a path from the name", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lzb-"));
@@ -441,10 +441,10 @@ describe("new Browsers API commands", () => {
     expect(JSON.parse(out())).toEqual({ id: "sbx1", mode: "lizard", country: "us", proxy: "lizard:us:new", exitIp: "203.0.113.8" });
   });
 
-  test("proxy --direct / --custom / --country bodies; two at once is refused before any call", async () => {
+  test("proxy --direct / --url / --country bodies; two at once is refused before any call", async () => {
     routes({ "PATCH /api/browsers/sbx1/proxy": () => reply(200, running), "GET /api/browsers/sbx1/proxy": () => reply(200, { mode: "direct", country: null, proxy: null, exitIp: null }) });
     await run(["proxy", "sbx1", "--direct"]);
-    await run(["proxy", "sbx1", "--custom", "http://u:p@h:8080"]);
+    await run(["proxy", "sbx1", "--url", "http://u:p@h:8080"]);
     await run(["proxy", "sbx1", "--country", "GB"]);
     expect(calls().filter((c) => c.key.startsWith("PATCH")).map((c) => c.body)).toEqual([{ mode: "direct" }, { proxy: "http://u:p@h:8080" }, { country: "gb" }]);
     fetchMock.mockClear();
@@ -641,5 +641,61 @@ describe("places, values left empty, and names in paths", () => {
     await run(["upload", "sbx1", file]);
     expect(JSON.parse(out())).toMatchObject({ id: "sbx1", path: "/root/Uploads/a.txt" });
     await expect(run(["upload", "sbx1", "/no/such"])).rejects.toThrow("No file /no/such");
+  });
+});
+
+describe("names released in 4.0.152 keep working", () => {
+  test("launch, show and profiles list are the names in the help; create, get and profiles are aliases", async () => {
+    routes({
+      "POST /api/browsers": () => reply(200, running),
+      "GET /api/browsers/sbx1": () => reply(200, running),
+      "GET /api/browser-profiles": () => reply(200, { profiles: [], nextCursor: null }),
+      "POST /api/browser-profiles": () => reply(200, { id: "bprof_1", name: "shop" }),
+    });
+    for (const args of [["launch"], ["create"], ["show", "sbx1"], ["get", "sbx1"], ["profiles"], ["profile"], ["profiles", "list"], ["profiles", "create", "shop"]]) await run(args);
+    expect(calls().map((c) => c.key)).toEqual([
+      "POST /api/browsers", "POST /api/browsers", "GET /api/browsers/sbx1", "GET /api/browsers/sbx1",
+      "GET /api/browser-profiles", "GET /api/browser-profiles", "GET /api/browser-profiles", "POST /api/browser-profiles",
+    ]);
+  });
+
+  test.each(["small", "medium", "large", "big"])("launch sends --size %s; other sizes are refused", async (size) => {
+    routes({ "POST /api/browsers": () => reply(200, running) });
+    await run(["launch", "--size", size]);
+    expect(calls()[0].body).toEqual({ size });
+    await expect(run(["launch", "--size", "nano"])).rejects.toThrow("small, medium, large, big");
+  });
+
+  test("stop takes several ids; a bad one stops none", async () => {
+    routes({
+      "DELETE /api/browsers/b1": () => reply(200, { id: "b1", status: "stopped" }),
+      "DELETE /api/browsers/b2": () => reply(200, { id: "b2", status: "stopped" }),
+    });
+    await expect(run(["stop", "b1", "a/b"])).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    setJSONMode(true);
+    await run(["stop", "b1", "b2"]);
+    expect(JSON.parse(out())).toEqual([{ id: "b1", status: "stopped" }, { id: "b2", status: "stopped" }]);
+  });
+
+  test("list stays in the linked project", async () => {
+    vi.mocked(getProjectLink).mockReturnValueOnce({ projectId: "p9" } as ReturnType<typeof getProjectLink>);
+    routes({ "GET /api/browsers?projectId=p9": () => reply(200, { browsers: [], nextCursor: null }) });
+    await run(["list"]);
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("the help does not offer cities", () => {
+    const program = new Command();
+    registerBrowser(program);
+    const help = (c: Command): string => {
+      let text = "";
+      c.configureOutput({ writeOut: (t) => { text += t; } });
+      c.outputHelp();
+      return text + c.commands.filter((x) => x.name() !== "cities").map(help).join("");
+    };
+    const visible = help(program.commands[0]);
+    expect(visible).toContain("--country <code>");
+    expect(visible).not.toMatch(/--city|cities|Berlin/);
   });
 });

@@ -185,8 +185,9 @@ A run that is still going when the next one is due makes that one skip. Five fai
 a row switch the schedule off.
 
 A schedule is set when a sandbox is created: \`lizard sandbox create --every 10m --command "..."\`
-does both. This command works on a sandbox created in the last 15 minutes; an older one takes no
-new schedule (SCHEDULE_ONLY_AT_CREATE), though its schedules can still be changed (schedule-set),
+does both, and the sandbox sleeps between runs. This command works on a sandbox created in the
+last 15 minutes, and does not change its lifetime: create it with --on-timeout pause, or it is
+deleted, schedule included, when its lifetime ends. An older sandbox takes no new schedule (SCHEDULE_ONLY_AT_CREATE), though its schedules can still be changed (schedule-set),
 run (schedule-run) and deleted (unschedule).
 
 Examples:

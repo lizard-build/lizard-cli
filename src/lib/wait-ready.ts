@@ -107,7 +107,12 @@ export async function waitForAppReady(
       await sleep(1000);
       continue;
     }
-    if (app.status === "failed" || app.status === "crashed") {
+    // A failed restart or deploy sets only deployStatus "failed": status stays "running"
+    // (the previous process keeps serving), so it must not read as success.
+    if (app.deployStatus === "failed") {
+      return { ok: false, status: "failed", attemptId, domain: app.domain, waitedMs: Date.now() - start };
+    }
+    if (app.status === "crashed") {
       return { ok: false, status: app.status, attemptId, domain: app.domain, waitedMs: Date.now() - start };
     }
     if (app.status === "running") {

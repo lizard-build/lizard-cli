@@ -14,9 +14,11 @@ import { success, info, warn, fail, isJSONMode, isTTY, printJSON, table, statusC
 // fingerprint between launches (one 1 GB volume each). Server: /api/browsers, /api/browser-profiles.
 //
 // cdpUrl, liveUrl and desktopUrl carry an access token: they are printed only by the commands that
-// exist to hand them over (create, get, cdp, open), never by list.
+// exist to hand them over (launch, show, cdp, open), never by list.
+//
+// Residential proxies go by country for now: --city and `cities` still work but stay out of the help.
 
-export const BROWSER_SIZES = ["small", "medium", "large"] as const;
+export const BROWSER_SIZES = ["small", "medium", "large", "big"] as const;
 const MAX_TIMEOUT_MINUTES = 10_080; // 7 days, the server's limit
 /** The server's limits on labels (metadata) and uploads. */
 const LABEL_MAX_KEYS = 10;
@@ -86,7 +88,7 @@ export interface BrowserProfile {
   createdAt: string;
   lastUsedAt: string | null;
   inUseBy: string | null;
-  /** Where its browsers go out from when `create` names no place. Missing from older servers. */
+  /** Where its browsers go out from when `launch` names no place. Missing from older servers. */
   country?: string | null;
   city?: string | null;
 }
@@ -113,7 +115,7 @@ export async function call<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } catch (e) {
     if (e instanceof APIError && e.status === 404 && !e.code && /^not found$/i.test(e.message.trim())) {
-      throw new APIError(404, "Browsers are not enabled for this account", "BROWSERS_NOT_ENABLED", e.body);
+      throw new APIError(404, "Lizard Browsers are not available on this account yet.", "BROWSERS_NOT_AVAILABLE", e.body);
     }
     throw e;
   }
@@ -164,7 +166,8 @@ export interface CreateOptions extends PlaceFlags {
   profile?: string;
   size?: string;
   timeout?: number;
-  captchas?: boolean;
+  /** false = --no-captcha. */
+  captcha?: boolean;
   viewport?: { width: number; height: number };
   /** false = --no-fixed-viewport. */
   fixedViewport?: boolean;
@@ -264,20 +267,21 @@ export interface ProxyFlags {
   country?: string;
   city?: string;
   direct?: boolean;
-  custom?: string;
+  /** Your own proxy. */
+  url?: string;
 }
 
 /** PATCH /api/browsers/:id/proxy body from `browser proxy` flags; null = no change asked (show it). */
 export function proxyChangeBody(opts: ProxyFlags): Record<string, unknown> | null {
-  const asked = [opts.rotate, opts.country, opts.direct, opts.custom].filter((v) => v !== undefined && v !== false);
+  const asked = [opts.rotate, opts.country, opts.direct, opts.url].filter((v) => v !== undefined && v !== false);
   if (!asked.length && opts.city === undefined) return null;
-  if (asked.length > 1) throw new Error("Give one of --rotate, --country, --direct or --custom");
+  if (asked.length > 1) throw new Error("Give one of --rotate, --country, --direct or --url");
   const place = placeBody(opts);
   if (opts.country !== undefined) return place;
   if (opts.rotate) return { rotate: true };
   if (opts.direct) return { mode: "direct" };
-  if (!/^(https?|socks5h?):\/\//i.test(opts.custom!)) throw new Error("--custom takes an http://, https:// or socks5:// URL, e.g. http://user:pass@host:port");
-  return { proxy: opts.custom };
+  if (!/^(https?|socks5h?):\/\//i.test(opts.url!)) throw new Error("--url takes an http://, https:// or socks5:// URL, e.g. http://user:pass@host:port");
+  return { proxy: opts.url };
 }
 
 /** Where `browser download` writes: -o as given (a directory gets the name), else the name in the current folder. */
@@ -324,7 +328,7 @@ function labelsText(m: Record<string, string> | undefined): string {
 
 const collect = (value: string, prev: string[] = []) => [...prev, value];
 
-/** The POST /api/browsers body for `browser create`: only what was asked for, so the server's defaults apply. */
+/** The POST /api/browsers body for `browser launch`: only what was asked for, so the server's defaults apply. */
 export function browserCreateBody(opts: CreateOptions, projectId?: string): Record<string, unknown> {
   if (opts.country && opts.proxy) throw new Error("Use --country (a Lizard residential proxy) or --proxy (your own), not both");
   const place = placeBody(opts);
@@ -339,7 +343,7 @@ export function browserCreateBody(opts: CreateOptions, projectId?: string): Reco
     ...(opts.profile ? { profile: opts.profile } : {}),
     ...(opts.size ? { size: opts.size } : {}),
     ...(opts.timeout !== undefined ? { timeoutMinutes: opts.timeout } : {}),
-    ...(opts.captchas === false ? { solveCaptchas: false } : {}),
+    ...(opts.captcha === false ? { solveCaptchas: false } : {}),
     ...(opts.viewport ? { viewport: opts.viewport } : {}),
     ...(opts.fixedViewport === false ? { fixedViewport: false } : {}),
     ...(opts.allowResizing ? { allowResizing: true } : {}),
@@ -409,7 +413,7 @@ function printProxy(id: string, p: BrowserProxy) {
 
 function printBrowserList(browsers: Browser[], nextCursor: string | null = null) {
   if (isJSONMode()) return printJSON({ browsers: browsers.map(withoutUrls), nextCursor });
-  if (!browsers.length) return console.log("No browsers. Use `lizard browser create`.");
+  if (!browsers.length) return console.log("No browsers. Start one: lizard browser launch");
   table(
     ["ID", "Status", "Profile", "Proxy", "Country", "Size", "Labels", "Cost", "Created"],
     browsers.map((b) => [b.id, statusColor(b.status), b.profileName ?? b.profileId ?? "-", b.proxy ?? "-", placeText(b), b.size,
@@ -420,7 +424,7 @@ function printBrowserList(browsers: Browser[], nextCursor: string | null = null)
 
 function printProfileList(profiles: BrowserProfile[], nextCursor: string | null = null) {
   if (isJSONMode()) return printJSON({ profiles, nextCursor });
-  if (!profiles.length) return console.log("No profiles. Use `lizard browser profile create` or `lizard browser create --profile new`.");
+  if (!profiles.length) return console.log("No profiles. Use `lizard browser profile create` or `lizard browser launch --profile new`.");
   table(
     ["ID", "Name", "Region", "Country", "In use by", "Last used", "Created"],
     profiles.map((p) => [p.id, p.name, p.region, placeText(p), p.inUseBy ?? "-", p.lastUsedAt ? timeAgo(p.lastUsedAt) : "never", timeAgo(p.createdAt)]),
@@ -492,9 +496,9 @@ export function registerBrowser(program: Command) {
   const br = program
     .command("browser")
     .alias("browsers")
-    .description("Cloud browsers: drive them over CDP from your code, watch and use them live, keep logins in profiles")
+    .description("Lizard Browsers: Chrome in the cloud for Playwright, Puppeteer or any CDP client")
     .addHelpText("after", `
-  lizard browser create --country us --profile new     # residential IP in the US, a new saved profile
+  lizard browser launch --country us --profile new     # residential IP in the US, a new saved profile
   lizard browser cdp <id>                              # the CDP URL: connect your automation library to it
   lizard browser open <id>                             # watch and use it live in your web browser
   lizard browser proxy <id> --rotate                   # a new residential IP, same country
@@ -506,29 +510,31 @@ Not enabled for every account yet.`);
 
   const project = (c: Command) => c.option("-p, --project <id>", "Project (name, slug, or ID). Defaults to the linked project, else your default project.");
 
-  project(br.command("create")
-    .alias("start")
-    .description("Start a browser; answers once it is running (usually under 10 s) with its CDP URL and live URL")
+  // Out of the help while proxies go by country only.
+  const cityOption = (text: string) => new Option("--city <name>", text).hideHelp();
+
+  project(br.command("launch")
+    .aliases(["create", "start"])
+    .description("Start a browser and print its CDP URL and live URL (takes 2 to 15 seconds)")
     .option("--country <code>", "Go out through a Lizard residential proxy in this country (2 letters: us, de, gb...; `lizard browser countries`)")
     .option("--no-country", "No Lizard proxy, even when the profile has a country")
-    .option("--city <name>", "A city of that country (`lizard browser cities <country>`)")
+    .addOption(cityOption("A city of that country (`lizard browser cities <country>`)"))
     .option("--proxy <url>", "Go out through your own proxy: http://user:pass@host:port, https://... or socks5://...")
     .option("--profile <ref>", "Keep logins and cookies: `new` makes a profile with a random name, or give a profile's name or id")
-    .addOption(new Option("-s, --size <size>", "Machine size (default medium)").choices([...BROWSER_SIZES]))
+    .addOption(new Option("-s, --size <size>", "small (2 vCPU, 4 GB), medium (4 vCPU, 8 GB, default), large (8 vCPU, 16 GB) or big (16 vCPU, 32 GB, paid plans)").choices([...BROWSER_SIZES]))
     .option("--timeout <duration>", "Stop it after this long: minutes or 30m, 2h, 1d (at most 7d); 0 = no limit (default 60m)", parseBrowserTimeout)
-    .option("--no-captchas", "Do not solve captchas automatically")
+    .option("--no-captcha", "Do not solve CAPTCHAs automatically")
     .option("--viewport <WxH>", "Window size, e.g. 1920x1080 (default)", parseViewport)
     .option("--no-fixed-viewport", "Let your code emulate another viewport size (by default pages always render at --viewport)")
     .option("--allow-resizing", "Let your code resize the browser window (sites can notice a resized window)")
     .option("--label <key=value>", "A label to find it by later (`browser list --label`); repeatable, up to 10", collect)
     .option("--idempotency-key <key>", "Retry-safe launch: the same key within 24 h answers the browser the first launch made, never a second one"))
     .addHelpText("after", `
-  lizard browser create
-  lizard browser create --country de --profile new --json
-  lizard browser create --country de --city Berlin
-  lizard browser create --profile shop-login --timeout 0
-  lizard browser create --proxy socks5://user:pass@host:1080 --size large
-  lizard browser create --label job=crawl-42 --label team=growth --idempotency-key crawl-42
+  lizard browser launch
+  lizard browser launch --country de --profile new --json
+  lizard browser launch --profile shop-login --timeout 0
+  lizard browser launch --proxy socks5://user:pass@host:1080 --size large
+  lizard browser launch --label job=crawl-42 --label team=growth --idempotency-key crawl-42
 
 Ctrl-C while it starts stops the browser again.`)
     .action(async (opts) => {
@@ -549,7 +555,7 @@ Ctrl-C while it starts stops the browser again.`)
 
   project(br.command("list")
     .alias("ls")
-    .description("List browsers, running first, then newest (all you can reach; --project for one project). No URLs: use get, cdp or open")
+    .description("List browsers, running first, then newest: the linked project's, or all you can reach when none is linked. No URLs: use show, cdp or open")
     .addOption(new Option("--status <status>", "running, stopped or all (default all)").choices([...BROWSER_LIST_STATUSES]))
     .option("--label <key[=value]>", "Only browsers with this label (key) or label value (key=value); repeatable, all must match", collect)
     .option("--limit <n>", "Browsers per page, 1-100 (default 50)", parsePageLimit)
@@ -559,7 +565,7 @@ Ctrl-C while it starts stops the browser again.`)
   lizard browser list --status running
   lizard browser list --label job=crawl-42 --all --json`)
     .action(async (opts) => {
-      const projectId = opts.project ? await resolveProjectId(opts.project) : undefined;
+      const projectId = await projectFor(opts.project);
       const labels = parseLabelFilters(opts.label);
       const page = async (cursor: string | null) => listPage<Browser>(
         await call(() => api.get<unknown>(browserListPath({ projectId, status: opts.status, labels, limit: opts.limit, cursor }))), "browsers");
@@ -568,8 +574,8 @@ Ctrl-C while it starts stops the browser again.`)
       printBrowserList(first.items, first.nextCursor);
     });
 
-  br.command("get")
-    .alias("show")
+  br.command("show")
+    .alias("get")
     .argument("<id>", "Browser ID")
     .description("Show a browser, with its CDP URL, live URL and desktop URL while it runs, and its cost so far")
     .action(async (id: string) => {
@@ -581,18 +587,21 @@ Ctrl-C while it starts stops the browser again.`)
 
   br.command("stop")
     .aliases(["delete", "rm"])
-    .argument("<id>", "Browser ID")
-    .description("Stop a browser (its profile is saved first; can take ~10 s)")
-    .action(async (id: string) => {
-      const spinner = isJSONMode() ? null : ora("Stopping browser...").start();
-      let res: { id: string; status: string };
-      try {
-        res = await call(() => api.delete<{ id: string; status: string }>(browserPath(id)));
-      } finally {
-        spinner?.stop();
+    .argument("<ids...>", "Browser IDs")
+    .description("Stop browsers (a browser's profile is saved first; can take ~10 s)")
+    .action(async (ids: string[]) => {
+      const paths = ids.map((id) => browserPath(id));
+      const stopped: { id: string; status: string }[] = [];
+      for (const [i, id] of ids.entries()) {
+        const spinner = isJSONMode() ? null : ora(`Stopping browser ${id}...`).start();
+        try {
+          stopped.push(await call(() => api.delete<{ id: string; status: string }>(paths[i])));
+        } finally {
+          spinner?.stop();
+        }
+        if (!isJSONMode()) success(`Browser ${chalk.bold(id)} stopped`);
       }
-      if (isJSONMode()) return printJSON(res);
-      success(`Browser ${chalk.bold(res.id ?? id)} stopped`);
+      if (isJSONMode()) printJSON(ids.length === 1 ? stopped[0] : stopped);
     });
 
   br.command("cdp")
@@ -623,13 +632,11 @@ Ctrl-C while it starts stops the browser again.`)
       const res = await call(() => api.get<Countries>("/api/browsers/countries"));
       if (isJSONMode()) return printJSON(res);
       table(["Code", "Country"], res.countries.map((c) => [c.code, c.name]));
-      if (res.proxyPricePerGb != null) info(chalk.dim(`Residential proxy traffic: $${res.proxyPricePerGb}/GB`));
+      if (res.proxyPricePerGb != null) info(chalk.dim(`Residential proxy traffic: $${res.proxyPricePerGb} per GB, sent and received`));
       if (res.proxiesAvailable === false) warn("Lizard proxies are not available right now; start without --country or use --proxy");
-      else if (res.citiesAvailable === false) info(chalk.dim("Cities (--city) are not available right now"));
-      else info(chalk.dim("  lizard browser cities <code>   cities to pick there (--city)"));
     });
 
-  br.command("cities")
+  br.command("cities", { hidden: true })
     .argument("<country>", "2-letter country code, e.g. de")
     .description("Cities of a country a Lizard residential proxy can go out from (--country with --city)")
     .action(async (cc: string) => {
@@ -644,16 +651,16 @@ Ctrl-C while it starts stops the browser again.`)
   br.command("proxy")
     .argument("<id>", "Browser ID")
     .description("Show how the browser goes out (mode, proxy, exit IP), or change it while it runs")
-    .option("--rotate", "A new Lizard residential IP in the same country, and city if it has one")
+    .option("--rotate", "A new Lizard residential IP in the same country")
     .option("--country <code>", "Go out through a Lizard residential proxy in this country instead")
-    .option("--city <name>", "With --country: in this city of it (`lizard browser cities <country>`)")
+    .addOption(cityOption("With --country: in this city of it (`lizard browser cities <country>`)"))
     .option("--direct", "Go out directly, no proxy")
-    .option("--custom <url>", "Go out through your own proxy: http://user:pass@host:port, https://... or socks5://...")
+    .option("--url <url>", "Go out through your own proxy: http://user:pass@host:port, https://... or socks5://...")
     .addHelpText("after", `
   lizard browser proxy <id>                    # mode, proxy (no password) and the exit IP the internet sees
   lizard browser proxy <id> --rotate
-  lizard browser proxy <id> --country de --city Berlin
-  lizard browser proxy <id> --custom socks5://user:pass@host:1080
+  lizard browser proxy <id> --country de
+  lizard browser proxy <id> --url socks5://user:pass@host:1080
   lizard browser proxy <id> --direct
 
 The browser's open connections are closed, so every page goes on from the new address.`)
@@ -743,7 +750,7 @@ Playwright's setInputFiles() reads files from your machine and sends them itself
 
   // ---- profiles ----------------------------------------------------------------------------------
   const listProfiles = async (opts: { project?: string; query?: string; limit?: number; cursor?: string; all?: boolean }) => {
-    const projectId = opts.project ? await resolveProjectId(opts.project) : undefined;
+    const projectId = await projectFor(opts.project);
     const page = async (cursor: string | null) => listPage<BrowserProfile>(await call(() => api.get<unknown>(
       withQuery("/api/browser-profiles", { projectId, query: opts.query, limit: opts.limit, cursor }))), "profiles");
     if (opts.all) return printProfileList(await allPages(page));
@@ -756,16 +763,13 @@ Playwright's setInputFiles() reads files from your machine and sends them itself
     .option("--cursor <cursor>", "The page after this one (the nextCursor of a previous page)")
     .option("--all", "Every page, not only the first");
 
-  project(profileListOptions(br.command("profiles")
-    .description("List browser profiles, newest first (same as `browser profile list`)")))
-    .action(listProfiles);
-
   const pr = br.command("profile")
-    .description("Browser profiles: saved logins, cookies and fingerprint, used by `browser create --profile <name>`")
+    .alias("profiles")
+    .description("Browser profiles: saved logins, cookies and fingerprint, used by `browser launch --profile <name>`; alone, it lists them")
     .addHelpText("after", `
   lizard browser profile create shop-login
-  lizard browser create --profile shop-login
-  lizard browser profile update shop-login --country de --city Berlin   # where its browsers go out from
+  lizard browser launch --profile shop-login
+  lizard browser profile update shop-login --country de   # where its browsers go out from
   lizard browser profile rename shop-login shop
   lizard browser profile delete shop
 
@@ -773,8 +777,8 @@ Names are per project: a name is looked up in the linked project (or --project),
 
   project(pr.command("create")
     .argument("[name]", "Profile name (default: a random one like calm-otter)")
-    .option("--country <code>", "Its browsers go out through a Lizard residential proxy in this country, unless `create` says otherwise")
-    .option("--city <name>", "A city of that country (`lizard browser cities <country>`)")
+    .option("--country <code>", "Its browsers go out through a Lizard residential proxy in this country, unless `launch` says otherwise")
+    .addOption(cityOption("A city of that country (`lizard browser cities <country>`)"))
     .description("Create a profile"))
     .action(async (name: string | undefined, opts) => {
       const place = placeBody(opts);
@@ -782,16 +786,16 @@ Names are per project: a name is looked up in the linked project (or --project),
       const p = await call(() => api.post<BrowserProfile>("/api/browser-profiles", { ...(name ? { name } : {}), ...place, ...(projectId ? { projectId } : {}) }));
       if (isJSONMode()) return printJSON(p);
       success(`Profile ${chalk.bold(p.name)} created (${p.id})`);
-      info(chalk.dim(`  lizard browser create --profile ${/^[\w.-]+$/.test(p.name) ? p.name : p.id}`));
+      info(chalk.dim(`  lizard browser launch --profile ${/^[\w.-]+$/.test(p.name) ? p.name : p.id}`));
     });
 
-  project(profileListOptions(pr.command("list")
+  project(profileListOptions(pr.command("list", { isDefault: true })
     .alias("ls")
-    .description("List profiles, newest first (all you can reach; --project for one project)")))
+    .description("List profiles, newest first: the linked project's, or all you can reach when none is linked")))
     .action(listProfiles);
 
-  project(pr.command("get")
-    .alias("show")
+  project(pr.command("show")
+    .alias("get")
     .argument("<ref>", "Profile name or id")
     .description("Show a profile"))
     .action(async (ref: string, opts) => {
@@ -814,13 +818,13 @@ Names are per project: a name is looked up in the linked project (or --project),
 
   project(pr.command("update")
     .argument("<ref>", "Profile name or id")
-    .option("--country <code>", "Its browsers go out through a Lizard residential proxy in this country, unless `create` says otherwise")
+    .option("--country <code>", "Its browsers go out through a Lizard residential proxy in this country, unless `launch` says otherwise")
     .option("--no-country", "No country: its browsers go out directly")
-    .option("--city <name>", "With --country: a city of it; without --city, the whole country")
+    .addOption(cityOption("With --country: a city of it; without --city, the whole country"))
     .description("Change where a profile's browsers go out from"))
     .action(async (ref: string, opts) => {
       const place = placeBody(opts);
-      if (place.country === undefined) throw new Error("Give --country (with --city for one city of it) or --no-country");
+      if (place.country === undefined) throw new Error("Give --country or --no-country");
       const path = await profilePath(ref, await projectFor(opts.project));
       const p = await call(() => api.patch<BrowserProfile>(path, place));
       if (isJSONMode()) return printJSON(p);
@@ -839,7 +843,7 @@ Names are per project: a name is looked up in the linked project (or --project),
         if (p.isCancel(ok) || !ok) process.exit(5);
       }
       await call(() => api.delete(path));
-      if (isJSONMode()) return printJSON({ ref, deleted: true });
+      if (isJSONMode()) return printJSON({ deleted: ref });
       success(`Profile ${chalk.bold(ref)} deleted`);
     });
 }

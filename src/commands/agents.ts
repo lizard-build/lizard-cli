@@ -50,6 +50,10 @@ function checkProvider(p: string) {
   if (!(PROVIDERS as readonly string[]).includes(p)) throw new Error(`Unknown agent '${p}'. Available: ${PROVIDERS.join(", ")}.`);
 }
 
+function checkConversationId(c: string) {
+  if (!/^conv_[a-f0-9]{16}$/.test(c)) throw new Error(`Invalid conversation id '${c}': expected conv_ and 16 hex characters (see \`lizard sandbox conversations <id>\`).`);
+}
+
 const agentsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/agents`;
 
 async function showPool(project?: string) {
@@ -213,7 +217,7 @@ export function registerSandboxAgentCommands(sb: Command) {
   sb.command("prompt")
     .argument("<id>", "Sandbox ID")
     .argument("<prompt...>", "What the agent should do")
-    .option("--agent <provider>", `Agent (${PROVIDERS.join(", ")})`, "codex")
+    .option("--agent <provider>", `Agent (${PROVIDERS.join(", ")}). Default: codex, or with -c the conversation's own agent`)
     .option("-c, --conversation <id>", "Continue this conversation")
     .option("--new", "Start a new conversation")
     .option("-m, --model <model>", "Model to use")
@@ -231,7 +235,19 @@ Examples:
   lizard sandbox prompt sb_abc123 "add a health check endpoint and test it"
   lizard sandbox prompt sb_abc123 -c conv_0123456789abcdef "now add a README section"`)
     .action(async (id: string, words: string[], opts) => {
-      checkProvider(opts.agent);
+      if (opts.agent) checkProvider(opts.agent);
+      if (opts.conversation) checkConversationId(opts.conversation);
+      // A conversation continues with the agent that started it: another agent would be handed
+      // that agent's session id to resume.
+      if (opts.conversation && !opts.new) {
+        const { conversations } = await api.get<{ conversations: { id: string; provider: string }[] }>(`/api/sandboxes/${id}/conversations`);
+        const own = conversations.find((c) => c.id === opts.conversation)?.provider;
+        if (own && opts.agent && opts.agent !== own) {
+          throw new Error(`Conversation ${opts.conversation} runs ${own}, not ${opts.agent}. Drop --agent, or start a new conversation with --new.`);
+        }
+        opts.agent ??= own;
+      }
+      opts.agent ??= "codex";
       const body: Record<string, unknown> = { prompt: words.join(" "), provider: opts.agent, cwd: opts.cwd };
       if (opts.conversation) body.conversationId = opts.conversation;
       if (opts.new) body.new = true;
@@ -287,6 +303,8 @@ Examples:
     .option("-c, --conversation <id>", "Only this conversation (default: every running one)")
     .description("Stop the agent's running turn (and anything queued behind it)")
     .action(async (id: string, opts) => {
+      // The platform reads a malformed id as "every conversation": refuse it here.
+      if (opts.conversation !== undefined) checkConversationId(opts.conversation);
       const r = await api.post<{ interrupted: string[] }>(`/api/sandboxes/${id}/interrupt`, opts.conversation ? { conversationId: opts.conversation } : {});
       if (isJSONMode()) return printJSON(r);
       success(r.interrupted.length ? `Interrupted ${r.interrupted.join(", ")}` : "Nothing was running.");

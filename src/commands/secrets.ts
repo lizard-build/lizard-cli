@@ -3,7 +3,7 @@ import * as p from "@clack/prompts";
 import { Command, Option } from "commander";
 import { api, withScope, type ResourceScope } from "../lib/api.js";
 import { getProjectLink } from "../lib/config.js";
-import { getActiveService, resolveProjectScope } from "../lib/resolve.js";
+import { getActiveService, resolveProjectScope, resolveService } from "../lib/resolve.js";
 import { success, isJSONMode, printJSON, table, isTTY } from "../lib/format.js";
 
 interface Secret {
@@ -24,6 +24,8 @@ interface Scope {
   projectId: string;
   serviceId?: string;
   serviceName?: string;
+  /** serviceName came from the cwd link and may be stale (renamed elsewhere). */
+  linkedService?: boolean;
   scope: ResourceScope;
 }
 
@@ -61,12 +63,19 @@ async function resolveScope(
       "No service linked. Pass --service <name>, run `lizard service link <name>`, or use --global.",
     );
   }
+  // The linked service belongs to the linked project; for another project (-p) it is not a default.
+  if (link.projectId !== projectId) {
+    throw new Error(
+      "The linked service belongs to another project. Pass --service <name> or use --global with --project.",
+    );
+  }
   return {
     path: withScope(`/api/apps/${link.serviceId}/secrets`, rs),
     label: "service",
     projectId,
     serviceId: link.serviceId,
     serviceName: link.serviceName || link.serviceId,
+    linkedService: true,
     scope: rs,
   };
 }
@@ -75,10 +84,16 @@ async function configApplySecrets(
   scope: Scope,
   secrets: Record<string, string | null>,
 ): Promise<void> {
+  // config:apply keys services by their current name; a linked name may be stale, so
+  // look the linked id up first.
+  const serviceName =
+    scope.label === "service" && scope.linkedService && scope.serviceId
+      ? (await resolveService(scope.projectId, scope.serviceId)).name
+      : scope.serviceName;
   const payload =
     scope.label === "project"
       ? { secrets: { shared: secrets } }
-      : { secrets: { services: { [scope.serviceName!]: secrets } } };
+      : { secrets: { services: { [serviceName!]: secrets } } };
   await api.post(
     withScope(`/api/projects/${scope.projectId}/config:apply`, scope.scope),
     payload,
@@ -95,6 +110,32 @@ function parsePairs(pairs: string[]): Record<string, string> {
       );
     }
     out[pair.slice(0, eq)] = pair.slice(eq + 1);
+  }
+  return out;
+}
+
+/**
+ * KEY=value lines of a .env file as { KEY: value }: skips blanks and comments, strips
+ * `export `, trims the key and value, and takes a value in matching quotes without them.
+ * Throws listing every line that is not KEY=value.
+ */
+export function parseEnvFile(input: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const bad: string[] = [];
+  input.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    const stripped = line.replace(/^export\s+/, "");
+    const eq = stripped.indexOf("=");
+    const key = eq > 0 ? stripped.slice(0, eq).trim() : "";
+    if (!key || /\s/.test(key)) {
+      bad.push(`line ${i + 1}: "${line.slice(0, 40)}"`);
+      return;
+    }
+    out[key] = stripped.slice(eq + 1).trim().replace(/^(["'])(.*)\1$/, "$2");
+  });
+  if (bad.length) {
+    throw new Error(`Expected KEY=value, got ${bad.join(", ")}`);
   }
   return out;
 }
@@ -172,8 +213,11 @@ Notes:
         opts.service ?? inherited.service,
         opts.global || inherited.global,
       );
+      // Without positional options the parent `secrets` command consumes --show/--ref
+      // even after `list`, so read them from both.
+      const show = opts.show || inherited.show;
 
-      if (opts.ref) {
+      if (opts.ref || inherited.ref) {
         await printRefs(scope);
         return;
       }
@@ -182,7 +226,7 @@ Notes:
 
       if (isJSONMode()) {
         printJSON(
-          opts.show
+          show
             ? secrets
             : secrets.map((s) => ({ key: s.key, value: "***" })),
         );
@@ -198,7 +242,7 @@ Notes:
         ["Key", "Value"],
         secrets.map((s) => [
           s.key,
-          opts.show
+          show
             ? s.value
             : chalk.dim("•".repeat(Math.min(s.value.length, 20))),
         ]),
@@ -298,14 +342,7 @@ Notes:
       for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
       const input = Buffer.concat(chunks).toString("utf-8");
 
-      const newSecrets: Record<string, string> = {};
-      for (const line of input.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        const eq = trimmed.indexOf("=");
-        if (eq < 1) continue;
-        newSecrets[trimmed.slice(0, eq)] = trimmed.slice(eq + 1);
-      }
+      const newSecrets = parseEnvFile(input);
 
       if (!Object.keys(newSecrets).length) {
         throw new Error("No valid KEY=value pairs in input");
