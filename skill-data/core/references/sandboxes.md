@@ -310,6 +310,7 @@ lizard browser launch --json                              # `cdpUrl` in the answ
 lizard browser launch --country us --profile new --json   # residential proxy in the US, a new saved profile
 lizard browser launch --country de --city Berlin          # one city (`lizard browser cities de`)
 lizard browser launch --proxy http://user:pass@host:port  # your own proxy instead
+lizard browser launch --size large                       # small, medium (default), large or big (16 vCPU, 32 GB; paid plans)
 lizard browser list --status running
 lizard browser show <id>                                  # URLs, cost so far, proxy traffic
 lizard browser proxy <id>                                 # how it goes out and its IP; --rotate, --country, --url, --direct change it
