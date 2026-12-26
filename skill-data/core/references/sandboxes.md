@@ -16,6 +16,7 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 - [Schedules (wake, run, sleep)](#schedules-wake-run-sleep)
 - [Environments (what a new sandbox starts with)](#environments-what-a-new-sandbox-starts-with)
 - [Desktop (computer use)](#desktop-computer-use)
+- [Agent screens (t3os)](#agent-screens-t3os)
 - [Browsers](#browsers)
 - [Volumes](#volumes)
 - [Shared volumes](#shared-volumes)
@@ -29,6 +30,7 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 | `interpreter` | Python 3.11 with numpy, pandas, matplotlib, scipy, requests, httpx and IPython; Node 22 and `lizard` |
 | `codex`, `claude` | One coding agent each (Codex, Claude Code) on Node 22, with git, python3, ripgrep, curl, jq and `lizard`: see [Coding agents](#coding-agents) |
 | `desktop` | A graphical desktop with Chromium, plus Codex and `lizard`: see [Desktop](#desktop-computer-use) |
+| `t3os` | Ubuntu 26.04 with T3 Code, Claude Code, Codex and `lizard`; each agent session has its own screen, mouse and Chrome. Medium and larger, `us-east-1` only: see [Agent screens](#agent-screens-t3os) |
 
 Every template in `us-east-1` also has `gh` (GitHub CLI) and Docker: see [Docker](#docker). A sandbox starts in `us-east-1` unless `--region` names another; with `--volume` or `--snapshot` it starts in their region. An unknown name fails and lists the region's `availableTemplates`. `--with-token` on `sandbox create` signs in the sandbox's own `lizard` with a new key limited to the sandbox's project, deleted with the sandbox (only useful on templates that ship `lizard`; works with any sign-in, a browser `lizard login` included).
 
@@ -95,7 +97,7 @@ By default the end of the lifetime deletes the sandbox with its files. `--on-tim
 
 Mini has no warm pool, so it starts only from templates with a disk-only build: `base`, `claude`, `codex` and `interpreter`. Any other template answers 400 `SANDBOX_SIZE_NOT_ALLOWED`; use `small` or larger for it.
 
-Big has no warm pool either, so it starts only from templates with a disk-only build: `base`, `claude`, `codex`, `interpreter` and `desktop` (not `android`); it takes a few seconds longer to start than Large. On the trial it answers 403 `SANDBOX_SIZE_NOT_ALLOWED` (the trial runs up to 4 vCPU per sandbox).
+Big has no warm pool either, so it starts only from templates with a disk-only build: `base`, `claude`, `codex`, `interpreter`, `desktop` and `t3os` (not `android`); it takes a few seconds longer to start than Large. On the trial it answers 403 `SANDBOX_SIZE_NOT_ALLOWED` (the trial runs up to 4 vCPU per sandbox).
 
 Nano is half a vCPU: the sandbox sees 1 CPU (`nproc` says 1) but gets at most half a core of time, so CPU-bound work takes about twice as long as on Mini (the rest shows as steal time). It suits an idle shell or a coding agent waiting on a model. Nano starts only from `base`, `claude` and `codex`; any other template answers 400 `SANDBOX_SIZE_NOT_ALLOWED` with `templates`.
 
@@ -278,7 +280,7 @@ lizard sandbox create --repo owner/name           # one repository of your own, 
 The `desktop` template is a sandbox with a graphical desktop (Openbox + Chromium) streamed to a browser over WebRTC (H.264), falling back to noVNC where WebRTC cannot connect. The viewer's side panel has fullscreen with keyboard lock, send-keys, type-clipboard and a switch to VNC.
 
 ```
-lizard sandbox create -t desktop                          # only this template has a desktop
+lizard sandbox create -t desktop                          # or t3os: a screen for each agent
 lizard sandbox desktop <id> --open                        # start it (idempotent) and open it in the browser
 lizard sandbox desktop <id> --resolution 1920x1080        # 640-3840 x 480-2160
 lizard sandbox desktop <id> --view-only                   # watch-only link
@@ -300,6 +302,21 @@ lizard sandbox exec <id> -- lizard-desktop screenshot --path   # writes the PNG 
 ```
 
 `lizard-desktop screenshot` prints the PNG as base64 wrapped at 76 columns; the `grep` keeps only those lines (in a terminal it drops the `$ <cmd>` header `sandbox exec` prints). Use `--path` to save the PNG, then download that path with `lizard sandbox files get <id> <remote-path> screen.png`. `files put` and `files get` preserve binary files.
+
+## Agent screens (t3os)
+
+The `t3os` template is Ubuntu 26.04 with the parts of [t3os](https://github.com/pingdotgg/t3os) that work in a VM, plus T3 Code. Unofficial: t3os itself supports only a spare PC. Each agent session gets its own screen, mouse, keyboard and Chrome, so several agents can use a browser side by side.
+
+```
+lizard sandbox create -t t3os -s medium                   # medium, large or big
+lizard sandbox desktop <id> --open                        # every agent's screen on one page; click one to take it over
+lizard sandbox desktop <id> --view-only                   # the same page, watch only
+lizard sandbox expose <id> 3773                           # T3 Code: open the printed URL
+lizard sandbox exec <id> -- lizard-t3os pair              # one-time code (Token:) to paste there, good for 5 minutes
+lizard sandbox exec <id> -- lizard-t3os status            # what runs, and the open screens
+```
+
+Agents started with `lizard sandbox prompt` use the screens through the `desktop` MCP tools, already set up for Claude Code and Codex. `--resolution` and `lizard sandbox vnc` do not apply here. A pause ends the agents and their screens; T3 Code and the screens page start again by themselves on resume.
 
 ## Browsers
 
