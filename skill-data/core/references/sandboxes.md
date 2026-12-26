@@ -322,34 +322,37 @@ lizard browser limits                                     # running browsers and
 lizard browser profile list                               # create, show, update, rename, delete too
 ```
 
-Connect Playwright and use the browser's own context, which holds the profile's logins; one made with `newContext()` starts empty and is not saved:
+Working on a task in a browser:
 
-```ts
-const chrome = await chromium.connectOverCDP(cdpUrl)
-const context = chrome.contexts()[0]
-const page = context.pages()[0] ?? await context.newPage()
+1. Launch one browser and give your user its `liveUrl` right away, so that they can watch and take over.
+2. Keep that browser for the whole task and connect to it again for each step. Its tabs stay open when your script ends, so the next script goes on from there.
+3. Look at the page, its text or a screenshot, before every step. Do not guess.
+4. If a site needs a login, a code or a decision, ask your user. They can do it themselves in the live view.
+5. Stop the browser when you are done, also when something failed: `lizard browser stop <id>`.
+
+A step is a short script. Any CDP client works; with Playwright (`npm install playwright-core`, no browser download):
+
+```js
+// CDP_URL="$(lizard browser cdp <id>)" node step.mjs
+import { chromium } from 'playwright-core'
+
+const chrome = await chromium.connectOverCDP(process.env.CDP_URL)
+const page = chrome.contexts()[0].pages()[0]   // the tab that is open, not a new context
+await page.goto('https://example.com')         // leave this out in the next step
+console.log((await page.innerText('body')).slice(0, 3000))
+await page.screenshot({ path: 'page.png' })
+await chrome.close()                           // only disconnects
 ```
 
-Without code, drive the page from the shell with `agent-browser` (`npm install -g agent-browser`). `lizard browser` itself has no commands for clicks or typing:
-
-```
-CDP=$(lizard browser cdp <id>)
-agent-browser --cdp "$CDP" open https://example.com
-agent-browser --cdp "$CDP" snapshot -i                    # links, buttons and fields, each with a ref such as e1
-agent-browser --cdp "$CDP" click @e1
-agent-browser --cdp "$CDP" fill @e2 "text"                # then: press Enter
-agent-browser --cdp "$CDP" screenshot page.png
-```
-
-`agent-browser close` only disconnects, as `chrome.close()` does.
+The browser's own context, `contexts()[0]`, holds the profile's logins; one made with `newContext()` starts empty and is not saved. Puppeteer: `puppeteer.connect({ browserWSEndpoint: cdpUrl })`. In Python and over HTTP: https://lizard.build/browsers.md. Without code: `agent-browser --cdp "$(lizard browser cdp <id>)" snapshot -i` lists the page's links and fields with refs, then `click @e1` or `fill @e2 "text"`.
 
 - `chrome.close()` only disconnects. The browser is billed until `lizard browser stop` or its time limit (`--timeout`, 1 hour by default, `0` = none). Always stop it when the task ends. `lizard sandbox timeout <id> 30m` gives a running browser a new limit, counted from now.
 - Prices are those of a sandbox of the same size (`-s small|medium|large|big`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
 - **Pro trial:** one Small and one Medium browser at a time, each for up to an hour, and 100 MB of residential proxy traffic in all. Once it is used the proxy stops until the first payment: `launch --country` answers `TRIAL_PROXY_USED`, and in running browsers pages stop loading and `show --json` has `proxyStopped: true`. Tell the user. `launch --no-country`, `--proxy <url>` and, in a running browser, `lizard browser proxy <id> --direct` still work. To save traffic, use `--country` only where the site needs it.
 - `COUNTRY_NOT_AVAILABLE`: no residential address there right now. Try once more, then another country if the task allows it, or ask the user. Do not go on without the proxy unasked: the site then sees a data center address.
 - `--profile <name>` needs a profile that exists; `new` makes one with a random name. One running browser can use a profile at a time (`PROFILE_IN_USE`).
-- `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls or watches the browser. Keep them out of logs, issues and chat.
-- CAPTCHAs are solved automatically unless you pass `--no-captcha`.
+- `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls the browser. Give `liveUrl` to your user only, and keep all three out of logs, issues and public chats.
+- **CAPTCHAs:** reCAPTCHA v2 and Turnstile are solved for you unless you pass `--no-captcha`, which can take up to 90 seconds. Before you submit, wait until the field `g-recaptcha-response` or `cf-turnstile-response` has a value. hCaptcha is not solved: ask your user to do it in the live view.
 - **Files:** Playwright's `download.saveAs()` cannot reach the browser's disk: use `lizard browser downloads` and `download`. Its `setInputFiles` sends local files by itself, so it needs no upload. Puppeteer takes the path that `lizard browser upload` prints: `input.uploadFile(path)`; so does CDP `DOM.setFileInputFiles`.
 - **Labels and retries:** `launch --label job=crawl-42` (repeat for more, up to 10), then `list --label job=crawl-42` (all must match). `list` gives 50 a page: `--all` follows every page, or pass `nextCursor` back with `--cursor`. `launch --idempotency-key <key>`: a retry with the same key within 24 h answers the first launch's browser, even one that is stopped by now (check `status`), and starts no second one. Ctrl-C or SIGTERM while `launch` waits stops the browser again (exit code `5`, `CANCELLED`); with an idempotency key it stays running.
 - **Place:** `launch --country <cc>` or `--proxy <url>`, not both; `--no-country` goes out directly even when the profile has a country. `profile create shop --country de` and `profile update shop --country us|--no-country` set where a profile's browsers go out from when `launch` names no place.
