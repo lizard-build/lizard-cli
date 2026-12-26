@@ -126,23 +126,23 @@ exit code.
 
 ## Coding agents
 
-Run a coding agent in a sandbox made from the `claude` or `codex` template (`-t claude`, `-t codex`) on the user's own credentials. OpenCode, pi and Prime have no template: use `-t claude` and pass `--agent`; the first prompt installs the agent, so it takes longer. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. A template without Node can't run agents.
+Run a coding agent in a sandbox made from the `claude` or `codex` template (`-t claude`, `-t codex`) on the user's own credentials. Grok, OpenCode, pi and Prime have no template: use `-t claude` and pass `--agent`; the first prompt installs the agent, so it takes longer. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. A template without Node can't run agents.
 
 - `lizard agents` — your credentials in the linked project (or `-p <project>`) and which agents can run.
   Connect them per project (here or in the dashboard: the project's Sandboxes › Agents); they sign in
   your sandboxes in that project only, for every agent that accepts them. A new project starts empty.
-- `lizard agents login chatgpt` — ChatGPT subscription via device code.
-  `lizard agents add claude` (token from `claude setup-token`), `add anthropic|openai|openrouter|llmgateway|deepseek` for API keys.
+- `lizard agents login chatgpt|grok` — ChatGPT or Grok subscription via device code.
+  `lizard agents add claude` (token from `claude setup-token`), `add anthropic|openai|openrouter|llmgateway|deepseek|xai` for API keys.
 - `lizard agents use <agent> --credential … --model … --effort …` — per-agent defaults.
-- `lizard sandbox prompt <id> --agent codex|claude|pi|opencode|prime "task" --json` — one JSON event per
+- `lizard sandbox prompt <id> --agent codex|claude|grok|pi|opencode|prime "task" --json` — one JSON event per
   line: tool calls, then a `response` event whose `text` is the answer, then `finished` or `failed`.
   `-c <conversation>` continues one; `--cwd` (default `/workspace`), `-m <model>`, `--effort
   minimal|low|medium|high|xhigh`. `--no-wait` returns at once, and the CLI has no command to read the
   answer later, so prefer waiting.
 - `lizard sandbox conversations <id>`, `lizard sandbox interrupt <id> [-c <conversation>]`.
 
-Codex and Claude Code use one credential at a time; pi, OpenCode and Prime use every connected one
-they accept. A ChatGPT login reaches the sandbox only as a short-lived access token. API keys and the
+Codex, Claude Code and Grok use one credential at a time; pi, OpenCode and Prime use every connected one
+they accept. A ChatGPT or Grok login reaches the sandbox only as a short-lived access token. API keys and the
 Claude token go in as they are (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`), so any code in the
 sandbox can read them. `lizard agents` needs a full sign-in: a key limited to projects gets 403
 `ACCOUNT_SCOPE_REQUIRED`. A failed agent login is not always the user's credential: report the
@@ -209,7 +209,7 @@ lizard sandbox unschedule <sch_id>
 - Only at creation: a sandbox older than 15 minutes answers `SCHEDULE_ONLY_AT_CREATE` to a new
   schedule; create a new sandbox with one. Its existing schedules can still be changed, run, deleted.
 - `--prompt` needs a sandbox with an agent: create it from `-t claude` or `-t codex`
-  (OpenCode, pi and Prime: `-t claude` and `--agent`). The base template has none (`AGENT_NOT_IN_SANDBOX`); `--command` works anywhere.
+  (Grok, OpenCode, pi and Prime: `-t claude` and `--agent`). The base template has none (`AGENT_NOT_IN_SANDBOX`); `--command` works anywhere.
 - When: `--every` (1m to 30d), `--daily-at HH:MM` (add `--weekdays` for Monday to Friday), or
   `--cron`; `--tz` is the time zone of the last two (UTC otherwise). One of the three.
 - On `create` the run limit is `--run-timeout` and the label `--schedule-name` (create's own
@@ -233,7 +233,7 @@ Without `-e`, `lizard sandbox create` starts with **None**. It skips the project
 Sandboxes → Environment. Use `lizard sandbox create -e default` to include all three:
 
 - **Variables**: in every process of the sandbox. Stored encrypted; they survive pause and resume.
-- **Agent instructions**: a user-level `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex, OpenCode,
+- **Agent instructions**: a user-level `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex, Grok, OpenCode,
   pi, Prime), 32 KB each, written into the sandbox at create.
 - **GitHub access**: chosen repositories (the first 10) are cloned into `/workspace/<name>` and
   `git` and `gh` are signed in for them, read or write. Set up in the dashboard only.

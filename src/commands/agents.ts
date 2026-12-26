@@ -21,14 +21,19 @@ import { success, info, isJSONMode, printJSON, table, timeAgo } from "../lib/for
 // sandbox only a short-lived access token per run.
 
 // Agents that can run today; the platform lists the rest as coming (GET /agents).
-const PROVIDERS = ["codex", "claude", "pi", "opencode", "prime"] as const;
+const PROVIDERS = ["codex", "claude", "grok", "pi", "opencode", "prime"] as const;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Short names for the credential pool. "codex" is the old name of the ChatGPT login.
 const KIND_ALIASES: Record<string, string> = {
-  chatgpt: "chatgpt", codex: "chatgpt", claude: "claude", kimi: "kimi",
+  chatgpt: "chatgpt", codex: "chatgpt", claude: "claude", grok: "grok", kimi: "kimi",
   openai: "openai_key", anthropic: "anthropic_key", openrouter: "openrouter_key",
-  llmgateway: "llmgateway_key", deepseek: "deepseek_key", moonshot: "moonshot_key",
+  llmgateway: "llmgateway_key", deepseek: "deepseek_key", moonshot: "moonshot_key", xai: "xai_key",
+};
+// Subscriptions signed in to with a code (`lizard agents login`).
+const DEVICE_LOGINS: Record<string, { name: string; code: string }> = {
+  chatgpt: { name: "ChatGPT", code: "Enter the code" },
+  grok: { name: "Grok", code: "Confirm the code" }, // xAI's link brings the code along
 };
 const kindOf = (name: string) => {
   const k = KIND_ALIASES[name] ?? (Object.values(KIND_ALIASES).includes(name) ? name : null);
@@ -77,7 +82,7 @@ async function showPool(project?: string) {
 
 export function registerAgents(program: Command) {
   const ag = program.command("agents")
-    .description("Coding agents in sandboxes: your credentials in this project (ChatGPT, Claude, API keys) and per-agent defaults")
+    .description("Coding agents in sandboxes: your credentials in this project (ChatGPT, Claude, Grok, API keys) and per-agent defaults")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .action(async (opts) => showPool(opts.project));
 
@@ -87,50 +92,51 @@ export function registerAgents(program: Command) {
     .action(async (opts) => showPool(opts.project));
 
   ag.command("login")
-    .argument("[credential]", "Subscription to sign in to (chatgpt)", "chatgpt")
+    .argument("[credential]", "Subscription to sign in to (chatgpt or grok)", "chatgpt")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .option("--open", "Open the sign-in page in your browser")
-    .description("Sign in to your ChatGPT subscription with a device code (used by Codex)")
+    .description("Sign in to your ChatGPT (used by Codex) or Grok subscription with a device code")
     .action(async (name: string, opts) => {
       const kind = kindOf(name);
       if (kind === "claude") throw new Error("Claude subscriptions are added with a token: run `claude setup-token`, then `lizard agents add claude`.");
-      if (kind !== "chatgpt") throw new Error(`'${name}' is added with \`lizard agents add ${name}\`.`);
+      const login = DEVICE_LOGINS[kind];
+      if (!login) throw new Error(`'${name}' is added with \`lizard agents add ${name}\`.`);
       const base = agentsPath(await resolveProjectId(opts.project));
       const start = await api.post<{ loginId: string; verificationUrl: string; userCode: string; interval: number; expiresAt: number }>(
-        `${base}/credentials/chatgpt/login`, {},
+        `${base}/credentials/${kind}/login`, {},
       );
       if (isJSONMode()) printJSON(start);
       else {
-        info(`1. Open ${chalk.bold(start.verificationUrl)} and sign in to ChatGPT`);
-        info(`2. Enter the code ${chalk.bold.cyan(start.userCode)}  ${chalk.dim("(expires in 15 minutes)")}`);
-        info(chalk.dim("   Only enter it if you started this login yourself."));
+        info(`1. Open ${chalk.bold(start.verificationUrl)} and sign in to ${login.name}`);
+        info(`2. ${login.code} ${chalk.bold.cyan(start.userCode)}  ${chalk.dim(`(expires in ${Math.max(1, Math.round((start.expiresAt - Date.now()) / 60_000))} minutes)`)}`);
+        info(chalk.dim("   Only approve it if you started this login yourself."));
       }
       if (opts.open) await open(start.verificationUrl).catch(() => {});
       const spinner = isJSONMode() ? null : ora("Waiting for you to approve…").start();
       for (;;) {
         await sleep(Math.max(2, start.interval) * 1000);
         const r = await api.get<{ status: string; email?: string | null; plan?: string | null }>(
-          `${base}/credentials/chatgpt/login/${start.loginId}`,
+          `${base}/credentials/${kind}/login/${start.loginId}`,
         ).catch((e) => { spinner?.stop(); throw e; });
         if (r.status === "pending") continue;
         spinner?.stop();
         if (r.status === "connected") {
           if (isJSONMode()) printJSON(r);
-          else success(`ChatGPT connected${r.email ? ` as ${r.email}` : ""}${r.plan ? ` (${r.plan})` : ""}.`);
+          else success(`${login.name} connected${r.email ? ` as ${r.email}` : ""}${r.plan ? ` (${r.plan})` : ""}.`);
           return;
         }
-        throw new Error("The code expired before it was approved. Run `lizard agents login` again.");
+        throw new Error(`The code expired before it was approved. Run \`lizard agents login ${kind}\` again.`);
       }
     });
 
   ag.command("add")
-    .argument("<credential>", "claude | anthropic | openai | openrouter | llmgateway | deepseek | moonshot")
+    .argument("<credential>", "claude | anthropic | openai | openrouter | llmgateway | deepseek | moonshot | xai")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .option("--key <value>", "The key or token (otherwise read from stdin, or asked for)")
     .description("Add an API key, or a Claude subscription token from `claude setup-token`")
     .action(async (name: string, opts) => {
       const kind = kindOf(name);
-      if (kind === "chatgpt") throw new Error("ChatGPT is added by signing in: `lizard agents login chatgpt`.");
+      if (DEVICE_LOGINS[kind]) throw new Error(`${DEVICE_LOGINS[kind].name} is added by signing in: \`lizard agents login ${kind}\`.${kind === "grok" ? " For an xAI API key: `lizard agents add xai`." : ""}`);
       const base = agentsPath(await resolveProjectId(opts.project));
       let key: string | undefined = opts.key;
       if (!key && !process.stdin.isTTY) key = (await new Promise<string>((res) => { let d = ""; process.stdin.on("data", (c) => (d += c)); process.stdin.on("end", () => res(d)); })).trim();
@@ -146,7 +152,7 @@ export function registerAgents(program: Command) {
 
   ag.command("remove")
     .alias("logout")
-    .argument("<credential>", "chatgpt | claude | anthropic | openai | openrouter | llmgateway | deepseek | moonshot")
+    .argument("<credential>", "chatgpt | claude | grok | anthropic | openai | openrouter | llmgateway | deepseek | moonshot | xai")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .description("Remove a credential from this project")
     .action(async (name: string, opts) => {
@@ -156,9 +162,9 @@ export function registerAgents(program: Command) {
     });
 
   ag.command("use")
-    .argument("<agent>", "codex | claude | pi | opencode | prime | kimi")
+    .argument("<agent>", "codex | claude | grok | pi | opencode | prime | kimi")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
-    .option("--credential <name>", "For Codex / Claude Code: which credential to use")
+    .option("--credential <name>", "For Codex, Claude Code and Grok: which credential to use")
     .option("-m, --model <model>", "Default model (\"none\" to clear)")
     .option("--effort <level>", "Default reasoning effort (\"none\" to clear)")
     .description("Set an agent's credential and default model/effort")

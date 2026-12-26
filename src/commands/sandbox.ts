@@ -244,8 +244,8 @@ A schedule is set here, when the sandbox is created:
 Each run wakes the sandbox, runs the command or prompt, and puts it back to sleep (files only).
 With no --timeout the sandbox is paused, not deleted, 5 minutes after it starts, and sleeps
 between runs. --timeout 0 keeps it running, and billed, all the time.
-A prompt needs a sandbox from an agent template (claude or codex). For OpenCode, pi or Prime,
-use -t claude with --agent opencode, pi or prime.`)
+A prompt needs a sandbox from an agent template (claude or codex). For Grok, OpenCode, pi or
+Prime, use -t claude with --agent grok, opencode, pi or prime.`)
     .action(async (opts, cmd: Command) => {
       const scheduleBody = createScheduleBody(opts);
       // The default 5-minute lifetime would delete a scheduled sandbox, and its schedule, before an

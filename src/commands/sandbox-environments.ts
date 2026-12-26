@@ -197,7 +197,7 @@ agent instructions and GitHub access.
   project(sb.command("environment-instructions").alias("env-instructions")
     .description("Show or set agent instructions for sandboxes created with an environment (CLAUDE.md, AGENTS.md)")
     .option("--claude-md <path>", "Set the user-level CLAUDE.md (Claude Code) from a file")
-    .option("--agents-md <path>", "Set the user-level AGENTS.md (Codex, OpenCode, pi, Prime) from a file")
+    .option("--agents-md <path>", "Set the user-level AGENTS.md (Codex, Grok, OpenCode, pi, Prime) from a file")
     .option("--clear-claude-md", "Remove CLAUDE.md")
     .option("--clear-agents-md", "Remove AGENTS.md")
     .option("--print <file>", "Print one in full: claude-md or agents-md"))
