@@ -90,6 +90,9 @@ async function findAccount(base: string, query: string, kinds: (pool: Pool) => s
 }
 
 const agentsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/agents`;
+// `lizard agents` and its subcommands both take -p, and commander hands it to `agents` even when
+// it comes after the subcommand's name: a subcommand's own opts never have it.
+const projectOption = (cmd: Command): string | undefined => cmd.optsWithGlobals().project;
 
 async function showPool(project?: string) {
   const r = await api.get<Pool>(agentsPath(await resolveProjectId(project)));
@@ -128,7 +131,7 @@ export function registerAgents(program: Command) {
   ag.command("status")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .description("Show connected credentials and which agents can run")
-    .action(async (opts) => showPool(opts.project));
+    .action(async (_opts, cmd: Command) => showPool(projectOption(cmd)));
 
   ag.command("login")
     .argument("[credential]", "Subscription to sign in to (chatgpt or grok)", "chatgpt")
@@ -137,12 +140,12 @@ export function registerAgents(program: Command) {
     .option("--account <account>", "Sign this account in again (its address, name or ID)")
     .option("--open", "Open the sign-in page in your browser")
     .description("Sign in to your ChatGPT (used by Codex) or Grok subscription with a device code")
-    .action(async (name: string, opts) => {
+    .action(async (name: string, opts, cmd: Command) => {
       const kind = kindOf(name);
       if (kind === "claude") throw new Error("Claude subscriptions are added with a token: run `claude setup-token`, then `lizard agents add claude`.");
       const login = DEVICE_LOGINS[kind];
       if (!login) throw new Error(`'${name}' is added with \`lizard agents add ${name}\`.`);
-      const base = agentsPath(await resolveProjectId(opts.project));
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
       const start = await api.post<{ loginId: string; verificationUrl: string; userCode: string; interval: number; expiresAt: number }>(
         `${base}/credentials/${kind}/login`, await accountBody(base, kind, opts),
       );
@@ -177,10 +180,10 @@ export function registerAgents(program: Command) {
     .option("--new", "For claude: add one more account next to those connected, instead of replacing the one in use")
     .option("--account <account>", "For claude: a new token for this account (its address, name or ID)")
     .description("Add an API key, or a Claude subscription token from `claude setup-token`")
-    .action(async (name: string, opts) => {
+    .action(async (name: string, opts, cmd: Command) => {
       const kind = kindOf(name);
       if (DEVICE_LOGINS[kind]) throw new Error(`${DEVICE_LOGINS[kind].name} is added by signing in: \`lizard agents login ${kind}\`.${kind === "grok" ? " For an xAI API key: `lizard agents add xai`." : ""}`);
-      const base = agentsPath(await resolveProjectId(opts.project));
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
       if ((opts.new || opts.account) && kind !== "claude") throw new Error("--new and --account are for subscriptions: an API key is one of a kind.");
       const account = await accountBody(base, kind, opts);
       let key: string | undefined = opts.key;
@@ -202,8 +205,8 @@ export function registerAgents(program: Command) {
     .option("--account <account>", "Only this account of the subscription (its address, name or ID)")
     .option("--all", "Every account of the subscription")
     .description("Remove a credential from this project")
-    .action(async (name: string, opts) => {
-      const kind = kindOf(name), base = agentsPath(await resolveProjectId(opts.project));
+    .action(async (name: string, opts, cmd: Command) => {
+      const kind = kindOf(name), base = agentsPath(await resolveProjectId(projectOption(cmd)));
       if (opts.account) {
         const { account } = await findAccount(base, opts.account, () => [kind]);
         await api.delete(`${base}/credentials/${kind}/accounts/${account.id}`);
@@ -223,8 +226,8 @@ export function registerAgents(program: Command) {
     .argument("<name>", "What to call it, e.g. work (\"\" to clear)")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .description("Name an account of a subscription")
-    .action(async (query: string, name: string, opts) => {
-      const base = agentsPath(await resolveProjectId(opts.project));
+    .action(async (query: string, name: string, opts, cmd: Command) => {
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
       const { kind, account } = await findAccount(base, query, (pool) => pool.credentials.map((c) => c.kind));
       const r = await api.patch(`${base}/credentials/${kind}/accounts/${account.id}`, { name: name.trim() || null });
       if (isJSONMode()) printJSON(r); else success(name.trim() ? `${account.account ?? account.id} is now called ${name.trim()}.` : `${account.account ?? account.id} has no name now.`);
@@ -245,13 +248,13 @@ first one that has usage left. When that runs out, the run goes on with the next
 Examples:
   lizard agents use codex --credential chatgpt --model gpt-5.3-codex
   lizard agents use claude --account work@example.com`)
-    .action(async (agent: string, opts) => {
+    .action(async (agent: string, opts, cmd: Command) => {
       const body: Record<string, string | null> = {};
       if (opts.credential) body.authKind = kindOf(opts.credential);
       if (opts.model) body.defaultModel = opts.model === "none" ? null : opts.model;
       if (opts.effort) body.defaultEffort = opts.effort === "none" ? null : opts.effort;
       if (!Object.keys(body).length && !opts.account) throw new Error("Nothing to set: pass --credential, --account, --model or --effort.");
-      const base = agentsPath(await resolveProjectId(opts.project));
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
       let r: unknown;
       if (opts.account) {
         const { kind, account } = await findAccount(base, opts.account, (pool) => {
