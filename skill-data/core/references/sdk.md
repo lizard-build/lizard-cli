@@ -185,7 +185,7 @@ import { Lizard } from '@lizard-build/sdk'
 import { chromium } from 'playwright'
 
 const lizard = new Lizard({ project: 'my-project' })
-const browser = await lizard.browsers.create({ country: 'us', profile: 'new' })
+const browser = await lizard.browsers.create({ profile: 'new' })   // add country: 'us' for a residential IP
 try {
   const chrome = await chromium.connectOverCDP(browser.cdpUrl!)
   const page = chrome.contexts()[0].pages()[0]   // the first context holds the profile's logins
@@ -201,13 +201,13 @@ from lizard import Lizard
 from playwright.sync_api import sync_playwright
 
 lizard = Lizard(project="my-project")
-with lizard.browsers.create(country="us", profile="new") as browser, sync_playwright() as p:  # stops it at the end
+with lizard.browsers.create(profile="new") as browser, sync_playwright() as p:  # stops it at the end
     page = p.chromium.connect_over_cdp(browser.cdp_url).contexts[0].pages[0]
     page.goto("https://example.com")
 ```
 
 - Puppeteer: `puppeteer.connect({ browserWSEndpoint: browser.cdpUrl })`.
-- Options of `create()` (Python in snake_case): `country` (residential proxy) or `proxy` (your own), `profile`, `size`, `timeoutMinutes` (60), `solveCaptchas` (on), `viewport`, `metadata`, `idempotencyKey`.
+- Options of `create()` (Python in snake_case): `country` (residential proxy, billed per GB: only where the site needs it) or `proxy` (your own), `profile`, `size`, `timeoutMinutes` (60), `solveCaptchas` (on), `viewport`, `metadata`, `idempotencyKey`.
 - `lizard.browsers`: `list`, `get`, `stop`, `countries`, `limits`, and `profiles` (`create`, `list`, `get`, `update`, `delete`). On a running browser: `getProxy()`, `rotateProxy()`, `setProxy({ country: 'de' })`, `downloads()`, `download(name)`, `upload(name, data)`.
 - `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: never log them.
 - Working on a task, prices, trial limits, files and CAPTCHAs are the same as in the CLI: `lizard skills get core --ref browsers`. Full guide: https://github.com/lizard-build/lizard-sdk/blob/main/docs/browsers.md
