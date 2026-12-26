@@ -23,7 +23,10 @@ import { success, info, warn, error, isJSONMode, printJSON, table, statusColor, 
 // still rejected before a request was ever sent — codex and interpreter both were. The
 // server validates against the region's actual list and answers with what IS available,
 // so let it.
-const TEMPLATE_HINT = "base, interpreter, codex, claude, desktop";
+const TEMPLATE_HINT = "base, interpreter, codex, claude";
+
+/** `desktop` and `desktop-camoufox` are gone for new sandboxes: a browser is `lizard browser launch`. */
+const NO_DESKTOP_HINT = "For a browser in the cloud use Lizard Browsers: lizard browser launch";
 
 // The six machines a sandbox can be, each priced per hour, billed per second by the server. The
 // platform rejects anything else, so the CLI offers exactly these. Mini has no warm pool, so it
@@ -675,8 +678,8 @@ Example:
     });
 
   sb.command("desktop")
-    .argument("<id>", "Sandbox ID (created with `-t desktop`)")
-    .description("Start a sandbox's graphical desktop and print its browser URL")
+    .argument("<id>", "Sandbox ID (one that has a screen)")
+    .description("Open the screen of a sandbox made from the former desktop template (for a browser: `lizard browser`)")
     .option("--view-only", "Print/open only the view-only URL (watch, no control)")
     .option("--resolution <WxH>", "Screen size, e.g. 1920x1080 (640-3840 x 480-2160)", parseResolution)
     .option("--open", "Open the desktop in your default browser")
@@ -686,7 +689,6 @@ Example:
       "after",
       `
 Examples:
-  lizard sandbox create -t desktop
   lizard sandbox desktop sb_abc123 --open
   lizard sandbox desktop sb_abc123 --resolution 1920x1080
   lizard sandbox desktop sb_abc123 --stop`,
@@ -711,7 +713,7 @@ Examples:
         if (e instanceof APIError && e.code === "DESKTOP_NOT_SUPPORTED") {
           throw new APIError(
             e.status,
-            `${e.message}\nSandbox ${id} has no desktop. Create one with: lizard sandbox create -t desktop`,
+            `Sandbox ${id} has no desktop. ${NO_DESKTOP_HINT}`,
             e.code,
             e.body,
           );
@@ -751,8 +753,8 @@ Examples:
     });
 
   sb.command("vnc")
-    .argument("<id>", "Sandbox ID (created with `-t desktop`)")
-    .description("Connect a VNC app (Screen Sharing, TigerVNC, RealVNC) to a sandbox's desktop")
+    .argument("<id>", "Sandbox ID (one that has a screen)")
+    .description("Connect a VNC app (Screen Sharing, TigerVNC, RealVNC) to the screen of a sandbox made from the former desktop template")
     .option("--port <port>", "Local port to listen on (the next free one is used if taken)", parseIntOption, 5900)
     .option("--view-only", "Use the view-only password: watch, no control")
     .option("--open", "Open the address in your VNC app (vnc:// — Screen Sharing on macOS)")
@@ -776,7 +778,7 @@ Examples:
       } catch (e) {
         spinner?.stop();
         if (e instanceof APIError && e.code === "DESKTOP_NOT_SUPPORTED") {
-          throw new APIError(e.status, `${e.message}\nCreate a desktop sandbox with: lizard sandbox create -t desktop`, e.code, e.body);
+          throw new APIError(e.status, `Sandbox ${id} has no desktop. ${NO_DESKTOP_HINT}`, e.code, e.body);
         }
         throw e;
       }

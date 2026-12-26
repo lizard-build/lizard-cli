@@ -15,18 +15,26 @@ describe("the core skill", () => {
     expect(Object.keys(EMBEDDED_SKILLS)).toEqual(["core"]);
   });
 
-  test("ships the sandboxes, deploys, functions and sdk references, and names each one", () => {
-    expect(Object.keys(core.references).sort()).toEqual(["deploys", "functions", "sandboxes", "sdk"]);
+  test("ships the browsers, deploys, functions, sandboxes and sdk references, and names each one", () => {
+    expect(Object.keys(core.references).sort()).toEqual(["browsers", "deploys", "functions", "sandboxes", "sdk"]);
     for (const ref of Object.keys(core.references)) {
       expect(core.content).toContain(`--ref ${ref}`);
     }
   });
 
   test("covers the whole platform in SKILL.md", () => {
-    for (const h of ["Sign-in", "Exit codes", "Default project", "Sandboxes", "Deploys", "Databases and storage", "Secrets and config", "Domains", "Billing"]) {
+    for (const h of ["Sign-in", "Exit codes", "Default project", "Sandboxes", "Browsers", "Deploys", "Databases and storage", "Secrets and config", "Domains", "Billing"]) {
       expect(core.content).toContain(`\n## ${h}\n`);
     }
     expect(core.content).not.toContain("lizard skills get sandbox ");
+  });
+
+  test("sends browser tasks to Lizard Browsers, not to a sandbox template", () => {
+    const section = core.content.split("\n## Browsers\n")[1].split("\n## ")[0];
+    expect(section).toContain("--ref browsers");
+    expect(section).not.toContain("--ref sandboxes");
+    expect(core.references.sandboxes).not.toMatch(/^## (Browsers|Desktop)/m);
+    for (const md of Object.values(files)) expect(md).not.toMatch(/-t desktop|\| `desktop` \|/);
   });
 
   test("keeps SKILL.md under 500 lines", () => {
