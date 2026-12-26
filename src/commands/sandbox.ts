@@ -23,7 +23,7 @@ import { success, info, warn, error, isJSONMode, printJSON, table, statusColor, 
 // still rejected before a request was ever sent — codex and interpreter both were. The
 // server validates against the region's actual list and answers with what IS available,
 // so let it.
-const TEMPLATE_HINT = "base, interpreter, codex, claude, desktop";
+const TEMPLATE_HINT = "base, interpreter, codex, claude, desktop, t3os";
 
 // The six machines a sandbox can be, each priced per hour, billed per second by the server. The
 // platform rejects anything else, so the CLI offers exactly these. Mini has no warm pool, so it
@@ -675,7 +675,7 @@ Example:
     });
 
   sb.command("desktop")
-    .argument("<id>", "Sandbox ID (created with `-t desktop`)")
+    .argument("<id>", "Sandbox ID (created with `-t desktop` or `-t t3os`)")
     .description("Start a sandbox's graphical desktop and print its browser URL")
     .option("--view-only", "Print/open only the view-only URL (watch, no control)")
     .option("--resolution <WxH>", "Screen size, e.g. 1920x1080 (640-3840 x 480-2160)", parseResolution)
