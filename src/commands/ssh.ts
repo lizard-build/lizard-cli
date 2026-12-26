@@ -3,7 +3,7 @@ import * as p from "@clack/prompts";
 import { Command } from "commander";
 import { api, getBaseURL, streamSSE, withScope } from "../lib/api.js";
 import { resolveProjectScope, resolveService } from "../lib/resolve.js";
-import { error, fail, isTTY, isJSONMode } from "../lib/format.js";
+import { error, fail, isTTY, isJSONMode, exitWhenWritten } from "../lib/format.js";
 import { getToken } from "../lib/auth.js";
 import * as https from "node:https";
 import * as http from "node:http";
@@ -77,7 +77,7 @@ Examples:
         }
       });
 
-      process.exit(exitCode);
+      await exitWhenWritten(exitCode);
     });
 }
 

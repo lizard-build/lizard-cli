@@ -18,6 +18,24 @@ export function printJSON(data: unknown) {
 }
 
 /**
+ * Exit once everything already written to stdout and stderr has gone out.
+ *
+ * process.exit() drops writes that are still pending, and a pipe holds 64 KB:
+ * `lizard sandbox exec <id> -- base64 shot.png | base64 -d` gave exactly 65536
+ * bytes of a longer file, with exit code 0. A reader that has closed its end
+ * (`| head`) counts as done.
+ */
+export async function exitWhenWritten(code: number): Promise<never> {
+  for (const out of [process.stdout, process.stderr]) {
+    await new Promise<void>((resolve) => {
+      out.once("error", () => resolve());
+      out.write("", () => resolve());
+    });
+  }
+  process.exit(code);
+}
+
+/**
  * Terminate with a stable error contract. In JSON mode emit the same
  * `{ error: { code, status, message, body } }` envelope on stdout that the
  * top-level catch in index.ts produces; otherwise print a human "Error:" line
