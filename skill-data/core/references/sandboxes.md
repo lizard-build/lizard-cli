@@ -316,7 +316,7 @@ lizard sandbox exec <id> -- lizard-t3os pair              # one-time code (Token
 lizard sandbox exec <id> -- lizard-t3os status            # what runs, and the open screens
 ```
 
-Agents started with `lizard sandbox prompt` use the screens through the `desktop` MCP tools, already set up for Claude Code and Codex. `--resolution` and `lizard sandbox vnc` do not apply here. A pause ends the agents and their screens; T3 Code and the screens page start again by themselves on resume.
+Agents started with `lizard sandbox prompt` use the screens through the `desktop` MCP tools, already set up for Claude Code and Codex. `--resolution` and `lizard sandbox vnc` do not apply here. A pause ends the agents; on resume T3 Code and the screens page start again by themselves, and Chrome comes back with its tabs and logins on every screen that had it open (a login from the last ~30 s before the pause can be lost). An agent conversation you continue gets its own screen back.
 
 ## Browsers
 
