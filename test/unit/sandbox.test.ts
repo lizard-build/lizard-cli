@@ -424,9 +424,9 @@ describe("sandbox desktop", () => {
     expect(api.delete).not.toHaveBeenCalled();
   });
 
-  it("points at `sandbox create -t desktop` when the template has no desktop", async () => {
+  it("points at Lizard Browsers when the template has no desktop", async () => {
     vi.mocked(api.post).mockRejectedValue(new APIError(400, "The 'base' template has no desktop.", "DESKTOP_NOT_SUPPORTED"));
-    await expect(run([])).rejects.toMatchObject({ code: "DESKTOP_NOT_SUPPORTED", message: expect.stringContaining("lizard sandbox create -t desktop") });
+    await expect(run([])).rejects.toMatchObject({ code: "DESKTOP_NOT_SUPPORTED", message: expect.stringContaining("lizard browser launch") });
   });
 });
 

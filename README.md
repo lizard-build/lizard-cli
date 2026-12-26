@@ -83,8 +83,6 @@ lizard run        # run a command locally with project and service secrets injec
 lizard ssh        # disabled for services (403); use `lizard sandbox ssh` for sandboxes
 lizard sandbox    # create and manage Sandboxes
 lizard sandbox create --size large # 8 vCPU / 16 GB; nano, mini, small, medium (default), large, big (16 vCPU / 32 GB)
-lizard sandbox desktop <id> --open # graphical desktop in the browser (sandbox create -t desktop)
-lizard sandbox vnc <id>            # the same desktop in a native VNC app (localhost:5900)
 lizard sandbox ssh <id>            # interactive shell in any running sandbox (no keys to set up)
 lizard browser launch --country us # Lizard Browsers: cloud Chrome for Playwright and Puppeteer (`browser show|cdp|open|proxy|downloads|upload|stop <id>`, `browser profiles`)
 lizard agents                      # coding agents: connected credentials and which agents can run

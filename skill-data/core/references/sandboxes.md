@@ -15,8 +15,6 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 - [Docker](#docker)
 - [Schedules (wake, run, sleep)](#schedules-wake-run-sleep)
 - [Environments (what a new sandbox starts with)](#environments-what-a-new-sandbox-starts-with)
-- [Desktop (computer use)](#desktop-computer-use)
-- [Browsers](#browsers)
 - [Volumes](#volumes)
 - [Shared volumes](#shared-volumes)
 - [Snapshots and pause/resume](#snapshots-and-pauseresume)
@@ -28,11 +26,10 @@ The details behind the Sandboxes section of the core guide. Read the part the ta
 | `base` (default) | Python 3.11 on Alpine Linux, nothing else |
 | `interpreter` | Python 3.11 with numpy, pandas, matplotlib, scipy, requests, httpx and IPython; Node 22 and `lizard` |
 | `codex`, `claude` | One coding agent each (Codex, Claude Code) on Node 22, with git, python3, ripgrep, curl, jq and `lizard`: see [Coding agents](#coding-agents) |
-| `desktop` | A graphical desktop with Chromium, plus Codex and `lizard`: see [Desktop](#desktop-computer-use) |
 
-Every template in `us-east-1` also has `gh` (GitHub CLI) and Docker: see [Docker](#docker). A sandbox starts in `us-east-1` unless `--region` names another; with `--volume` or `--snapshot` it starts in their region. An unknown name fails and lists the region's `availableTemplates`. `--with-token` on `sandbox create` signs in the sandbox's own `lizard` with a new key limited to the sandbox's project, deleted with the sandbox (only useful on templates that ship `lizard`; works with any sign-in, a browser `lizard login` included).
+Every template in `us-east-1` also has `gh` (GitHub CLI) and Docker: see [Docker](#docker). A sandbox starts in `us-east-1` unless `--region` names another; with `--volume` or `--snapshot` it starts in their region. An unknown name fails and lists the region's `availableTemplates`. `desktop` and `desktop-camoufox` are gone: for a browser use Lizard Browsers (`lizard skills get core --ref browsers`). Sandboxes made from them before still run, pause and resume, and `lizard sandbox desktop <id>` still opens their screen. `--with-token` on `sandbox create` signs in the sandbox's own `lizard` with a new key limited to the sandbox's project, deleted with the sandbox (only useful on templates that ship `lizard`; works with any sign-in, a browser `lizard login` included).
 
-`--no-internet` on `sandbox create` starts a sandbox with no internet at all (no outbound TCP, UDP, DNS or ping) for its whole life, its resumes and forks included, and none of its ports can be made public (`sandbox expose` and the desktop are refused); commands and files still work. It is set at create only and cannot be changed later. Not available with a container volume or snapshot. Use it to run untrusted code that must not reach the network.
+`--no-internet` on `sandbox create` starts a sandbox with no internet at all (no outbound TCP, UDP, DNS or ping) for its whole life, its resumes and forks included, and none of its ports can be made public (`sandbox expose` is refused); commands and files still work. It is set at create only and cannot be changed later. Not available with a container volume or snapshot. Use it to run untrusted code that must not reach the network.
 
 `--allow-host <host>` (repeatable, implies `--no-internet`) keeps a few destinations reachable: a host name such as `pypi.org`, or `*.pythonhosted.org` for its subdomains, on ports 80 and 443; or an IPv4 address or range such as `140.82.112.0/20` on every port. Up to 50; private ranges, IPv6 and ports are refused. With a host name in the list, DNS (8.8.8.8) is open too so names resolve, which means code can still send data out inside DNS lookups; a list of addresses only keeps DNS closed.
 
@@ -95,7 +92,7 @@ By default the end of the lifetime deletes the sandbox with its files. `--on-tim
 
 Mini has no warm pool, so it starts only from templates with a disk-only build: `base`, `claude`, `codex` and `interpreter`. Any other template answers 400 `SANDBOX_SIZE_NOT_ALLOWED`; use `small` or larger for it.
 
-Big has no warm pool either, so it starts only from templates with a disk-only build: `base`, `claude`, `codex`, `interpreter` and `desktop` (not `android`); it takes a few seconds longer to start than Large. On the trial it answers 403 `SANDBOX_SIZE_NOT_ALLOWED` (the trial runs up to 4 vCPU per sandbox).
+Big has no warm pool either, so it starts only from templates with a disk-only build: `base`, `claude`, `codex` and `interpreter`; it takes a few seconds longer to start than Large. On the trial it answers 403 `SANDBOX_SIZE_NOT_ALLOWED` (the trial runs up to 4 vCPU per sandbox).
 
 Nano is half a vCPU: the sandbox sees 1 CPU (`nproc` says 1) but gets at most half a core of time, so CPU-bound work takes about twice as long as on Mini (the rest shows as steal time). It suits an idle shell or a coding agent waiting on a model. Nano starts only from `base`, `claude` and `codex`; any other template answers 400 `SANDBOX_SIZE_NOT_ALLOWED` with `templates`.
 
@@ -272,92 +269,6 @@ lizard sandbox create --repo owner/name           # one repository of your own, 
   project's GitHub access. It needs your own GitHub sign-in and a key with no scopes.
 - Not on every account yet: the commands answer `SANDBOX_ENVIRONMENT_NOT_ENABLED`, and creating a
   second environment `SANDBOX_ENVIRONMENTS_NOT_ENABLED`.
-
-## Desktop (computer use)
-
-The `desktop` template is a sandbox with a graphical desktop (Openbox + Chromium) streamed to a browser over WebRTC (H.264), falling back to noVNC where WebRTC cannot connect. The viewer's side panel has fullscreen with keyboard lock, send-keys, type-clipboard and a switch to VNC.
-
-```
-lizard sandbox create -t desktop                          # only this template has a desktop
-lizard sandbox desktop <id> --open                        # start it (idempotent) and open it in the browser
-lizard sandbox desktop <id> --resolution 1920x1080        # 640-3840 x 480-2160
-lizard sandbox desktop <id> --view-only                   # watch-only link
-lizard sandbox desktop <id> --status                      # URLs/state without starting
-lizard sandbox desktop <id> --stop                        # stop and unpublish
-lizard sandbox vnc <id>                                   # native VNC app: tunnels localhost:5900 to the desktop
-lizard sandbox vnc <id> --open                            # macOS: opens Screen Sharing; --view-only, --port N
-```
-
-The printed URLs embed secrets (the desktop's token and its password): the main URL grants control of the sandbox, so treat it like a password and don't paste it into logs, issues or chat; share `--view-only` for watching. On any other template the command fails with `DESKTOP_NOT_SUPPORTED`.
-
-Agents drive the desktop from inside the sandbox once it is started (`DISPLAY=:1` is preset in the image):
-
-```
-lizard sandbox exec <id> -- xdotool mousemove 400 300 click 1
-lizard sandbox exec <id> -- xdotool type 'hello'
-lizard sandbox exec <id> -- lizard-desktop screenshot | grep -E '^[A-Za-z0-9+/=]+$' | base64 -d > screen.png
-lizard sandbox exec <id> -- lizard-desktop screenshot --path   # writes the PNG to a file in the sandbox, prints its path
-```
-
-`lizard-desktop screenshot` prints the PNG as base64 wrapped at 76 columns; the `grep` keeps only those lines (in a terminal it drops the `$ <cmd>` header `sandbox exec` prints). Use `--path` to save the PNG, then download that path with `lizard sandbox files get <id> <remote-path> screen.png`. `files put` and `files get` preserve binary files.
-
-## Browsers
-
-Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not every account has them yet: without them every command answers `BROWSERS_NOT_AVAILABLE`.
-
-```
-lizard browser launch --json                              # `cdpUrl` in the answer; takes 2 to 15 s
-lizard browser launch --country us --profile new --json   # residential proxy in the US, a new saved profile
-lizard browser launch --proxy http://user:pass@host:port  # your own proxy instead
-lizard browser launch --size large                       # small, medium (default), large or big (16 vCPU, 32 GB; paid plans)
-lizard browser list --status running
-lizard browser show <id>                                  # URLs, cost so far, proxy traffic
-lizard browser cdp <id>                                   # only the CDP URL, for scripts: $(lizard browser cdp <id>)
-lizard browser open <id>                                  # the live view in the user's web browser (prints the URL without a display)
-lizard browser proxy <id>                                 # how it goes out and its IP; --rotate, --country, --url, --direct change it
-lizard browser stop <id>                                  # saves the profile, then stops
-lizard browser downloads <id>                             # what it downloaded; `browser download <id> <name> [-o path|-]` saves one
-lizard browser upload <id> ./invoice.pdf                  # up to 25 MB; prints the file's path on the browser's machine
-lizard browser limits                                     # running browsers and the account limit they count toward
-lizard browser profile list                               # create, show, update, rename, delete too
-```
-
-Working on a task in a browser:
-
-1. Launch one browser and give your user its `liveUrl` right away, so that they can watch and take over.
-2. Keep that browser for the whole task and connect to it again for each step. Its tabs stay open when your script ends, so the next script goes on from there.
-3. Look at the page, its text or a screenshot, before every step. Do not guess.
-4. If a site needs a login, a code or a decision, ask your user. They can do it themselves in the live view.
-5. Stop the browser when you are done, also when something failed: `lizard browser stop <id>`.
-
-A step is a short script. Any CDP client works; with Playwright (`npm install playwright-core`, no browser download):
-
-```js
-// CDP_URL="$(lizard browser cdp <id>)" node step.mjs
-import { chromium } from 'playwright-core'
-
-const chrome = await chromium.connectOverCDP(process.env.CDP_URL)
-const page = chrome.contexts()[0].pages()[0]   // the tab that is open, not a new context
-await page.goto('https://example.com')         // leave this out in the next step
-console.log((await page.innerText('body')).slice(0, 3000))
-await page.screenshot({ path: 'page.png' })
-await chrome.close()                           // only disconnects
-```
-
-The browser's own context, `contexts()[0]`, holds the profile's logins; one made with `newContext()` starts empty and is not saved. Puppeteer: `puppeteer.connect({ browserWSEndpoint: cdpUrl })`. In Python and over HTTP: https://lizard.build/browsers.md. Without code: `agent-browser --cdp "$(lizard browser cdp <id>)" snapshot -i` lists the page's links and fields with refs, then `click @e1` or `fill @e2 "text"`.
-
-- `chrome.close()` only disconnects. The browser is billed until `lizard browser stop` or its time limit (`--timeout`, 1 hour by default, `0` = none). Always stop it when the task ends. `lizard sandbox timeout <id> 30m` gives a running browser a new limit, counted from now.
-- Prices are those of a sandbox of the same size (`-s small|medium|large|big`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
-- **Pro trial:** one Small and one Medium browser at a time, each for up to an hour, and 100 MB of residential proxy traffic in all. Once it is used the proxy stops until the first payment: `launch --country` answers `TRIAL_PROXY_USED`, and in running browsers pages stop loading and `show --json` has `proxyStopped: true`. Tell the user. `launch --no-country`, `--proxy <url>` and, in a running browser, `lizard browser proxy <id> --direct` still work. To save traffic, use `--country` only where the site needs it.
-- `COUNTRY_NOT_AVAILABLE`: no residential address there right now. Try once more, then another country if the task allows it, or ask the user. Do not go on without the proxy unasked: the site then sees a data center address.
-- `--profile <name>` needs a profile that exists; `new` makes one with a random name. One running browser can use a profile at a time (`PROFILE_IN_USE`).
-- `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls the browser. Give `liveUrl` to your user only, and keep all three out of logs, issues and public chats.
-- **CAPTCHAs:** reCAPTCHA v2 and Turnstile are solved for you unless you pass `--no-captcha`, which can take up to 90 seconds. Before you submit, wait until the field `g-recaptcha-response` or `cf-turnstile-response` has a value. hCaptcha is not solved: ask your user to do it in the live view.
-- **Files:** Playwright's `download.saveAs()` cannot reach the browser's disk: use `lizard browser downloads` and `download`. Its `setInputFiles` sends local files by itself, so it needs no upload. Puppeteer takes the path that `lizard browser upload` prints: `input.uploadFile(path)`; so does CDP `DOM.setFileInputFiles`.
-- **Labels and retries:** `launch --label job=crawl-42` (repeat for more, up to 10), then `list --label job=crawl-42` (all must match). `list` gives 50 a page: `--all` follows every page, or pass `nextCursor` back with `--cursor`. `launch --idempotency-key <key>`: a retry with the same key within 24 h answers the first launch's browser, even one that is stopped by now (check `status`), and starts no second one. Ctrl-C or SIGTERM while `launch` waits stops the browser again (exit code `5`, `CANCELLED`); with an idempotency key it stays running.
-- **Place:** `launch --country <cc>` or `--proxy <url>`, not both; `--no-country` goes out directly even when the profile has a country. `profile create shop --country de` and `profile update shop --country us|--no-country` set where a profile's browsers go out from when `launch` names no place.
-- **Viewport:** pages always render at `--viewport` (1920x1080 by default). `--no-fixed-viewport` lets your code emulate another size, `--allow-resizing` lets it resize the window (sites can notice).
-- `list` never prints the URLs; `launch`, `show`, `cdp` and `open` do.
 
 ## Volumes
 

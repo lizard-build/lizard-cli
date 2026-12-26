@@ -74,7 +74,7 @@ This directory holds the canonical agent skill markdown. Lizard Skill, the publi
 
 When you change platform behavior (build pipeline, env precedence, addon env vars, deploy flow), update `skill-data/core/SKILL.md`. Do **not** put that content in the Lizard Skill stub — it would go stale.
 
-`core` is one skill: `SKILL.md` covers the whole platform, and `references/` holds three deeper guides that agents load only when a task needs them — `sandboxes.md` (templates, files, ports, volumes, snapshots, desktop), `deploys.md` (builder, worker mode, secrets, addons, composition) and `sdk.md` (building on Lizard from code). Keep `SKILL.md` under 500 lines; put detail in a reference and link it from the matching `SKILL.md` section. References link to their own headings only, never across files.
+`core` is one skill: `SKILL.md` covers the whole platform, and `references/` holds five deeper guides that agents load only when a task needs them — `sandboxes.md` (templates, files, ports, volumes, snapshots), `browsers.md` (Lizard Browsers: steps, proxies, profiles, CAPTCHAs), `deploys.md` (builder, worker mode, secrets, addons, composition), `functions.md` (Lizard Functions) and `sdk.md` (building on Lizard from code). Keep `SKILL.md` under 500 lines; put detail in a reference and link it from the matching `SKILL.md` section. References link to their own headings only, never across files.
 
 Frontmatter format (YAML):
 ```yaml

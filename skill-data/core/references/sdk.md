@@ -12,7 +12,6 @@ Use Lizard SDK when the user's own code creates and drives sandboxes or manages 
 - [Ports](#ports)
 - [Keep files (volumes)](#keep-files-volumes)
 - [Lifecycle, pause, snapshots and fork](#lifecycle-pause-snapshots-and-fork)
-- [Desktop (computer use)](#desktop-computer-use)
 - [Browsers](#browsers)
 - [Sandboxes for your own users](#sandboxes-for-your-own-users)
 - [Platform APIs](#platform-apis)
@@ -37,7 +36,7 @@ Options for `create()` (TypeScript / Python):
 
 | Option | Purpose |
 |---|---|
-| `size` | `mini` (1 vCPU / 2 GB, $0.0081/h; `base`, `claude`, `codex` and `interpreter` templates only; SDK 1.0.12 or later), `small` (2 vCPU / 4 GB, $0.0162/h), `medium` (4 vCPU / 8 GB, $0.0324/h, default), `large` (8 vCPU / 16 GB, $0.0648/h), `big` (16 vCPU / 32 GB, $0.1296/h; `base`, `claude`, `codex`, `interpreter`, `desktop` templates; paid accounts) |
+| `size` | `mini` (1 vCPU / 2 GB, $0.0081/h; `base`, `claude`, `codex` and `interpreter` templates only; SDK 1.0.12 or later), `small` (2 vCPU / 4 GB, $0.0162/h), `medium` (4 vCPU / 8 GB, $0.0324/h, default), `large` (8 vCPU / 16 GB, $0.0648/h), `big` (16 vCPU / 32 GB, $0.1296/h; `base`, `claude`, `codex` and `interpreter` templates; paid accounts) |
 | `timeoutMs` / `timeout_ms` | Lifetime; default 300,000 ms (5 minutes); `0` means no deadline (the sandbox runs until it is paused or deleted). Pro trial: at most 3,600,000 (1 hour), `0` gets 1 hour, longer is 403 `TRIAL_SANDBOX_LIFETIME` |
 | `onTimeout` / `on_timeout` | What the end of the lifetime does: `"delete"` (default) or `"pause"` (paused files only, like `pause()`; a resume runs with no lifetime until `setTimeout` sets one). Firecracker sandboxes only (400 `ON_TIMEOUT_PAUSE_UNSUPPORTED`); not on the Pro trial (403 `TRIAL_ON_TIMEOUT_PAUSE`) |
 | `idleTimeoutMs` / `idle_timeout_ms` | Pause the sandbox (files only) once it has been idle this long, 60000–604800000 ms; off by default. Idle = almost no CPU, almost nothing sent, no API calls on it. Change later with `setIdleTimeout(ms \| null)` / `set_idle_timeout(ms \| None)`. Firecracker only (400 `IDLE_PAUSE_UNSUPPORTED`); not every account yet (403 `IDLE_PAUSE_UNAVAILABLE`) |
@@ -48,7 +47,7 @@ Options for `create()` (TypeScript / Python):
 | `snapshotId` / `snapshot_id` | Start from a saved snapshot |
 | `lizardToken` / `lizard_token` | One of your own keys: the sandbox's `lizard` gets a new key limited to its project, deleted with it. Someone else's key is skipped without an error |
 
-Templates: `base` (default), `interpreter` (Python with data libraries, plus Node 22), `codex`, `claude` (one coding agent each), `desktop`. The SDK and CLI give a sandbox 5 minutes by default; the raw API and the dashboard give none. Commands do not reset the deadline. Pricing is flat by size, billed per second while the sandbox runs; a sandbox restored from a snapshot runs at the source's size and is billed at that size; volumes bill separately.
+Templates: `base` (default), `interpreter` (Python with data libraries, plus Node 22), `codex`, `claude` (one coding agent each). For a browser see [Browsers](#browsers). The SDK and CLI give a sandbox 5 minutes by default; the raw API and the dashboard give none. Commands do not reset the deadline. Pricing is flat by size, billed per second while the sandbox runs; a sandbox restored from a snapshot runs at the source's size and is billed at that size; volumes bill separately.
 
 An account's limit counts vCPU of running sandboxes (Mini 1, Small 2, Medium 4, Large 8, Big 16): 60 vCPU on Pro, 330 on Pro 5x, 660 on Pro 10x and 1,800 on Pro 25x (called Pro 20x until 2026-12-16). Nano have their own count: 100 at once on Pro, 500 on Pro 5x, 1,000 on Pro 10x and 2,500 on Pro 25x; a mix splits the plan (on Pro, 50 Nano use half of it and leave 30 vCPU). The trial runs 1 Small, 2 Mini and 2 Nano at a time, US regions only (no size = small); Medium, Large and Big unlock after the first payment (403 `TRIAL_SANDBOX_SIZE` for Medium, `SANDBOX_SIZE_NOT_ALLOWED` for Large or Big, `TRIAL_SANDBOX_REGION`, and `TRIAL_SIZE_RUNNING` for a second Small or a third Mini or Nano). A trial sandbox is deleted 1 hour after it starts at the latest: a longer `timeoutMs` or `setTimeout` past that answers 403 `TRIAL_SANDBOX_LIFETIME`. Starts are limited only on the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x, Pro 10x and Pro 25x have unlimited starts. Over a limit, a `LimitExceededError` (status 429) with `code` `SANDBOX_LIMIT_REACHED` (`unit` `vcpu`, `limit`, `running`, `needed`) or `SANDBOX_RATE_LIMITED` (`retryAfterS`). More than 32 commands at once in one sandbox gives `EXEC_LIMIT_REACHED`.
 
@@ -177,10 +176,6 @@ Names are unique within a project: `getOrCreate` returns the existing volume, `c
 
 A snapshot restores only in its own project and region. The user who took it and the members of its project can restore it. Restoring it into any other project throws `AuthenticationError` with `code` `SNAPSHOT_SCOPE`. To start many sandboxes that each keep their own files from one snapshot, take it without a volume and pass `volumeId` to each `restore`. A sandbox with a volume cannot be forked. `fork()` returns one entry per copy, with `sandbox` or `error` (for example the account's sandbox limit). Delete snapshots with `Sandbox.deleteSnapshot(id)`; sandboxes already restored keep running.
 
-## Desktop (computer use)
-
-The `desktop` template has a graphical desktop with Chromium on `DISPLAY=:1`. `sandbox.desktop.start({ width, height })` starts it and returns `url` (watch and control) and `viewOnlyUrl` (watch only). Both are credentials: never log them, and share `viewOnlyUrl` when someone only needs to look. Then drive it with `screenshot()` (PNG bytes), `click(x, y)`, `moveMouse`, `drag`, `type(text)`, `press('ctrl+l')`, `scroll(direction)` and `openUrl(url)`. Input never goes through a shell. On other templates these calls fail with `DESKTOP_NOT_SUPPORTED`.
-
 ## Browsers
 
 Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not every account has them yet: without them the calls fail with `NotFoundError`. `create()` returns once Chrome runs.
@@ -215,7 +210,7 @@ with lizard.browsers.create(country="us", profile="new") as browser, sync_playwr
 - Options of `create()` (Python in snake_case): `country` (residential proxy) or `proxy` (your own), `profile`, `size`, `timeoutMinutes` (60), `solveCaptchas` (on), `viewport`, `metadata`, `idempotencyKey`.
 - `lizard.browsers`: `list`, `get`, `stop`, `countries`, `limits`, and `profiles` (`create`, `list`, `get`, `update`, `delete`). On a running browser: `getProxy()`, `rotateProxy()`, `setProxy({ country: 'de' })`, `downloads()`, `download(name)`, `upload(name, data)`.
 - `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: never log them.
-- Prices, trial limits, files and CAPTCHAs are the same as in the CLI: `lizard skills get core --ref sandboxes`, section Browsers. Full guide: https://github.com/lizard-build/lizard-sdk/blob/main/docs/browsers.md
+- Working on a task, prices, trial limits, files and CAPTCHAs are the same as in the CLI: `lizard skills get core --ref browsers`. Full guide: https://github.com/lizard-build/lizard-sdk/blob/main/docs/browsers.md
 
 ## Sandboxes for your own users
 
