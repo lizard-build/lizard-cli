@@ -40,7 +40,7 @@ test/unit/*.test.ts # unit tests
 - Kebab-case for CLI flags (`--service-name`, never `--serviceName`).
 - No emojis in code, output, or docs. Unicode glyphs (`✓`, `✗`, `→`) via `chalk` are fine.
 - Colors: use `chalk` and `lib/format.ts` helpers. Never hardcode ANSI escapes.
-- `info`/`success`/`warn`/`error` write to **stderr**; payload (`printJSON`, table rows) goes to **stdout**. Pipes (`| jq`, `> file`) must work.
+- `info`/`success`/`warn`/`error` write to **stderr**; payload (`printJSON`, table rows) goes to **stdout**. Pipes (`| jq`, `> file`) must work. `process.exit()` drops what a pipe has not taken yet (it holds 64 KB): after streaming output, end with `await exitWhenWritten(code)`.
 - Strict TypeScript. No `any` in new code unless interacting with `commander`'s loose types.
 
 ## JSON mode is required

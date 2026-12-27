@@ -16,7 +16,7 @@ import { startVncTunnel, vncTarget } from "./sandbox-vnc.js";
 import { registerSandboxAgentCommands } from "./agents.js";
 import { registerSandboxEnvironmentCommands } from "./sandbox-environments.js";
 import { registerSandboxScheduleCommands, addCreateScheduleOptions, createScheduleBody, scheduleNewSandbox, scheduleLine } from "./sandbox-schedules.js";
-import { success, info, warn, error, isJSONMode, printJSON, table, statusColor, timeAgo, isTTY } from "../lib/format.js";
+import { success, info, warn, error, isJSONMode, printJSON, table, statusColor, timeAgo, isTTY, exitWhenWritten } from "../lib/format.js";
 
 // Templates are per-region rows in sandbox_templates, not a constant. Hardcoding them
 // here meant a template that was built, registered and sitting warm in every region was
@@ -621,7 +621,7 @@ Examples:
         if (stream === "stderr") process.stderr.write(line + "\n");
         else process.stdout.write(line + "\n");
       });
-      process.exit(exitCode);
+      await exitWhenWritten(exitCode);
     });
 
   registerSandboxAgentCommands(sb);
