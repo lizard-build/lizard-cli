@@ -351,11 +351,9 @@ paid subscription changes tier with `lizard billing tier <pro|5x|10x|25x>`: up i
 charged now, prorated, and the new limits apply at once; down starts with the next
 period. Pro 25x was called Pro 20x until 2026-12-16; `20x` still picks it.
 `lizard billing --json` shows `tier` (`pro`, `pro_99`, `pro_199` or `pro_499`)
-and `pendingTier`. Sandbox limits count vCPU of running sandboxes (Mini 1, Small 2,
-Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's
-workspaces: Pro runs 60 vCPU, Pro 5x 330, Pro 10x 660, Pro 25x 1,800. Nano have
-their own count: Pro runs 100 Nano at once, Pro 5x 500, Pro 10x 1,000, Pro 25x
-2,500. A mix splits the plan: on Pro, 50 Nano use half of it and leave 30 vCPU. The
+and `pendingTier`. Sandbox limits count vCPU of running sandboxes (Nano 0.5, Mini 1,
+Small 2, Medium 4, Large 8, Big 16; paused ones don't count), across all of the
+owner's workspaces: Pro runs 60 vCPU, Pro 5x 330, Pro 10x 660, Pro 25x 1,800. The
 trial runs 1 Small, 2 Mini and 2 Nano at a time. Sandbox starts are limited only on
 the trial (6 a minute, 30 an hour, 100 a day); Pro, Pro 5x, Pro 10x and Pro 25x
 have unlimited starts. Trial
