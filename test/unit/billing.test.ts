@@ -193,17 +193,15 @@ describe("lizard billing (status)", () => {
     expect(out()).toMatch(/Next period: moves to Pro 10x on \w{3} \d+, \d{4}\. Run lizard billing tier 25x to stay on Pro 25x\./);
   });
 
-  test("the trial shows its sandbox sizes instead of a vCPU limit", async () => {
+  test("the trial shows its vCPU limit and the sizes it lacks", async () => {
     routes({
       "GET /api/billing/subscription": () => reply(200, {
         ...paid, tiers,
-        limits: { tier: "trial", replicasPerApp: 1, sandboxVcpu: 8, maxSandboxCpus: 4 },
+        limits: { tier: "trial", replicasPerApp: 1, sandboxVcpu: 4, maxSandboxCpus: 4 },
       }),
     });
     await run(["billing"]);
-    const text = out();
-    expect(text).toContain("Sandboxes: 1 Small and 2 Mini at a time (US regions only)");
-    expect(text).not.toContain("vCPU at once");
+    expect(out()).toContain("Sandboxes: up to 4 vCPU at once (US regions only); Large and Big unlock after the first payment");
   });
 
   test("no plan offers the trial", async () => {

@@ -84,7 +84,7 @@ By default the end of the lifetime deletes the sandbox with its files. `--on-tim
 
 ## Size and pricing
 
-`lizard sandbox create -s/--size nano|mini|small|medium|large|big` picks the machine; the default is `medium`. The Pro trial runs 1 Small, 2 Mini and 2 Nano at a time, in US regions only (no size = small); Medium, Large and Big unlock after the first payment. Medium answers 403 `TRIAL_SANDBOX_SIZE` (`allowedSizes: ["small", "mini", "nano"]`), Large or Big 403 `SANDBOX_SIZE_NOT_ALLOWED` (`maxSandboxCpus: 4`), another region 403 `TRIAL_SANDBOX_REGION`, and a second Small or a third Mini or Nano 403 `TRIAL_SIZE_RUNNING` (`size`, `sizeLimit`, `sizeLimits: {"small": 1, "mini": 2, "nano": 2}`): pause or delete one. Trial sandboxes are deleted 1 hour after they start at the latest (a longer `--timeout` answers 403 `TRIAL_SANDBOX_LIFETIME`, see [Lifetime](#lifetime)). `lizard billing start-now` lifts these limits. There are exactly six sizes:
+`lizard sandbox create -s/--size nano|mini|small|medium|large|big` picks the machine; the default is `medium`. The Pro trial runs up to 4 vCPU of sandboxes at a time (1 Medium, 2 Small, 4 Mini or 8 Nano, or a mix), in US regions only (no size = small); Large and Big unlock after the first payment. Until then they answer 403 `SANDBOX_SIZE_NOT_ALLOWED` (`maxSandboxCpus: 4`), another region 403 `TRIAL_SANDBOX_REGION`, and a sandbox that would go over 4 vCPU 403 `TRIAL_SIZE_RUNNING` (`size`, `vcpuLimit`, `runningVcpu`, `neededVcpu`): pause or delete one. Trial sandboxes are deleted 1 hour after they start at the latest (a longer `--timeout` answers 403 `TRIAL_SANDBOX_LIFETIME`, see [Lifetime](#lifetime)). `lizard billing start-now` lifts these limits. There are exactly six sizes:
 
 | Size | vCPU | RAM | Disk | Price |
 |---|---|---|---|---|
@@ -107,7 +107,7 @@ Prices are per hour, billed per second while the sandbox runs, flat by size: mea
 
 Lizard Sandboxes run as Firecracker microVMs, each with its own kernel. If a sandbox cannot start, creation fails with an error.
 
-An account's limit counts vCPU of running sandboxes (Nano 0.5, Mini 1, Small 2, Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's workspaces: 1 Small, 2 Mini and 2 Nano at a time on the trial (counted by size, not vCPU), 60 vCPU on Pro, 330 on Pro 5x, 660 on Pro 10x and 1,800 on Pro 25x (called Pro 20x until 2026-12-16). How many sandboxes of one size run at once:
+An account's limit counts vCPU of running sandboxes (Nano 0.5, Mini 1, Small 2, Medium 4, Large 8, Big 16; paused ones don't count), across all of the owner's workspaces: 4 vCPU on the trial, 60 on Pro, 330 on Pro 5x, 660 on Pro 10x and 1,800 on Pro 25x (called Pro 20x until 2026-12-16). How many sandboxes of one size run at once:
 
 | Plan | Small | Medium | Large | Big | Nano |
 |---|---|---|---|---|---|
