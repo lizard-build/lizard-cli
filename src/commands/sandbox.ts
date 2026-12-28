@@ -222,7 +222,7 @@ export function registerSandbox(program: Command) {
   addCreateScheduleOptions(sb.command("create")
     .description("Create a sandbox")
     .option("-t, --template <name>", `Template (${TEMPLATE_HINT}; server validates)`, "base")
-    .addOption(new Option("-s, --size <size>", `Machine size (${SIZE_HINT}); default medium, small on the Pro trial (1 Small, 2 Mini and 2 Nano at a time, US regions only; Medium, Large and Big unlock after the first payment). Mini works only with the ${MINI_TEMPLATES} templates, Nano only with ${NANO_TEMPLATES}`).choices(SANDBOX_SIZES))
+    .addOption(new Option("-s, --size <size>", `Machine size (${SIZE_HINT}); default medium, small on the Pro trial (4 vCPU at a time, US regions only; Large and Big unlock after the first payment). Mini works only with the ${MINI_TEMPLATES} templates, Nano only with ${NANO_TEMPLATES}`).choices(SANDBOX_SIZES))
     .option("--timeout <ms>", "Lifetime in milliseconds, or a duration like 20m or 2h; 0 disables expiration (Pro trial: at most 3600000 = 1 hour, and 0 means 1 hour)", parseTimeoutOption, 300_000)
     .addOption(new Option("--on-timeout <action>", "What the end of the lifetime does: delete (default) or pause (files kept, resume later; not on the Pro trial)").choices(["delete", "pause"]))
     .option("--idle-timeout <duration>", "Pause the sandbox (files kept, running programs stop) once it has been idle this long: 5m, 15m, 1h, ... (1 minute to 7 days). Idle = almost no CPU, almost nothing sent, no commands or file calls. Firecracker sandboxes; not every account has it yet", parseIdleTimeoutOption)
