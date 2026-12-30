@@ -73,11 +73,11 @@ export function registerSandboxEnvironmentCommands(sb: Command) {
   project(sb.command("environments").alias("envs")
     .description("List the project's sandbox environments: the sets of variables a new sandbox can start with (create -e <name>)"))
     .addHelpText("after", `
-Without -e, lizard sandbox create skips the project's variables, agent instructions and GitHub access.
-Use -e default for all three. A named environment has its own variables and shares the project's
+lizard sandbox create starts with the project's default variables, agent instructions and GitHub access.
+Use -e none for none of them. A named environment has its own variables and shares the project's
 agent instructions and GitHub access.
 
-  lizard sandbox create -e default
+  lizard sandbox create -e none
   lizard sandbox environment-create staging --copy-from default
   lizard sandbox environment-set -e staging API_URL=https://staging.example.com
   lizard sandbox create -e staging`)
@@ -125,7 +125,7 @@ agent instructions and GitHub access.
       info(`${chalk.bold("Default")} ${chalk.dim("(the project's own)")}`);
       printVariables(env.variables, opts.values);
       console.log(`\nAgent instructions  CLAUDE.md: ${env.instructions.claudeMd !== null ? "set" : chalk.dim("not set")}   AGENTS.md: ${env.instructions.agentsMd !== null ? "set" : chalk.dim("not set")}`);
-      if (!env.github) console.log(`GitHub access       ${chalk.dim("not set (set it in the dashboard: Sandboxes → Environment)")}`);
+      if (!env.github) console.log(`GitHub access       ${chalk.dim("not set (set it in the dashboard: Environment)")}`);
       else {
         console.log(`GitHub access       ${env.github.enabled ? env.github.access : chalk.yellow("off")}${env.github.workflows ? " + workflows" : ""}, ${env.github.account}`);
         for (const r of env.github.repos) console.log(`  ${r.fullName}`);

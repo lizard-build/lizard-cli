@@ -236,7 +236,7 @@ export function registerSandbox(program: Command) {
     .option("--proxy <url>", "Send all of the sandbox's internet traffic through your proxy, any supplier: http://user:pass@host:port or socks5://user:pass@host:port. See `lizard sandbox proxy --help`")
     .option("--repo <owner/name>", "Start with this GitHub repository cloned into /workspace/<name>; the sandbox can push and open pull requests to it (only it). Needs GitHub connected and Lizard's GitHub App on the repository's owner")
     .option("--repo-workflows", "With --repo: may also change .github/workflows")
-    .option("-e, --environment <name>", "Start with this sandbox environment of the project (Sandboxes → Environment): `default` for the project's own variables, agent instructions and GitHub access, or a named one. Without -e the sandbox starts with none of them"))
+    .option("-e, --environment <name>", "Start with this sandbox environment of the project (Environment in the dashboard): `default` for the project's own variables, agent instructions and GitHub access, or a named one. Without -e it is `default`; `none` starts with none of them"))
     .addHelpText("after", `
 A schedule is set here, when the sandbox is created:
   lizard sandbox create --every 10m --command "python3 /workspace/job.py"
@@ -344,9 +344,8 @@ Prime, use -t claude with --agent grok, opencode, pi or prime.`)
           ...(opts.allowHost?.length ? { allowedHosts: opts.allowHost } : {}),
           ...(opts.proxy ? { proxy: opts.proxy } : {}),
           ...(opts.repo ? { repo: opts.repo, repoWorkflows: !!opts.repoWorkflows } : {}),
-          // No -e: no environment ("none": nothing from the project's Environment tab). -e default
-          // asks for the project's own one.
-          environment: opts.environment || "none",
+          // No -e: the project's default environment, as the server gives it. -e none: none of it.
+          ...(opts.environment ? { environment: opts.environment } : {}),
         };
         try {
           sandbox = await createInDefaultRegion(body, defaultRegion).catch((e: any) => {

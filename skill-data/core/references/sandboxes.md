@@ -231,8 +231,8 @@ lizard sandbox unschedule <sch_id>
 
 ## Environments (what a new sandbox starts with)
 
-Without `-e`, `lizard sandbox create` starts with **None**. It skips the project settings under
-Sandboxes → Environment. Use `lizard sandbox create -e default` to include all three:
+`lizard sandbox create` starts with the project's default environment (Environment in the dashboard).
+Use `lizard sandbox create -e none` to skip it. It has three parts:
 
 - **Variables**: in every process of the sandbox. Stored encrypted; they survive pause and resume.
 - **Agent instructions**: a user-level `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex, Grok, OpenCode,
@@ -256,7 +256,7 @@ lizard sandbox environment-rename staging preview
 lizard sandbox environment-rm preview
 lizard sandbox environment-instructions --claude-md ./CLAUDE.md --agents-md ./AGENTS.md
 lizard sandbox environment-instructions --print claude-md | --clear-agents-md
-lizard sandbox create -e default                  # use the project's default environment
+lizard sandbox create -e none                     # start with none of it
 lizard sandbox create -e staging                  # start with the staging variables
 lizard sandbox create --repo owner/name           # one repository of your own, instead of the project's
 ```
