@@ -240,9 +240,14 @@ Use `lizard sandbox create -e none` to skip it. It has three parts:
 - **GitHub access**: chosen repositories (the first 10) are cloned into `/workspace/<name>` and
   `git` and `gh` are signed in for them, read or write. Set up in the dashboard only.
 
-A project can also hold **named environments**: other complete sets of variables. A sandbox
-created with `-e <name>` gets that environment's variables INSTEAD of the default ones, never both.
-Instructions and GitHub access are the project's, whatever the environment.
+A project can also hold **named environments**. A sandbox or browser started with `-e <name>`:
+
+- gets that environment's variables INSTEAD of the default ones, never both;
+- gets its own `CLAUDE.md` or `AGENTS.md` where it has one, else the project's;
+- gets the project's GitHub access unless the environment has it off. The repositories are chosen
+  once, for the project.
+
+Agent logins (`lizard agents`) are the project's, whatever the environment.
 
 ```bash
 lizard sandbox environments                       # the project's environments, instructions, GitHub access
@@ -256,8 +261,11 @@ lizard sandbox environment-rename staging preview
 lizard sandbox environment-rm preview
 lizard sandbox environment-instructions --claude-md ./CLAUDE.md --agents-md ./AGENTS.md
 lizard sandbox environment-instructions --print claude-md | --clear-agents-md
+lizard sandbox environment-instructions -e staging --claude-md ./CLAUDE.staging.md   # its own file; --clear-claude-md goes back to the project's
+lizard sandbox environment-github off -e staging  # new sandboxes and browsers with it get no GitHub access
 lizard sandbox create -e none                     # start with none of it
-lizard sandbox create -e staging                  # start with the staging variables
+lizard sandbox create -e staging                  # start with the staging environment
+lizard browser launch -e staging                  # the same for a browser (`-e none` for none of it)
 lizard sandbox create --repo owner/name           # one repository of your own, instead of the project's
 ```
 
