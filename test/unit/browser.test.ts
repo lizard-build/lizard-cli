@@ -1,3 +1,4 @@
+import { parseAgents } from "../../src/lib/agent-choice.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Command } from "commander";
 import {
@@ -114,6 +115,12 @@ describe("option parsing", () => {
   test("create body: only what was asked, country lowercased, no captchas only when off", () => {
     expect(browserCreateBody({})).toEqual({});
     expect(browserCreateBody({ captcha: true })).toEqual({});
+    expect(browserCreateBody({ environment: " staging " }, "proj1")).toEqual({ projectId: "proj1", environment: "staging" });
+    expect(browserCreateBody({ agents: parseAgents("claude, Codex,claude") })).toEqual({ agents: ["claude", "codex"] });
+    expect(browserCreateBody({ agents: parseAgents("none") })).toEqual({ agents: [] });
+    for (const bad of ["", " , ", "none,claude"]) expect(() => parseAgents(bad)).toThrow(/--agents/);
+    expect(browserCreateBody({ environment: "none" })).toEqual({ environment: "none" });
+    expect(() => browserCreateBody({ environment: "" })).toThrow(/--environment/);
     expect(browserCreateBody({ country: "US", profile: "new", size: "large", timeout: 0, captcha: false, viewport: { width: 1280, height: 720 } }, "proj1"))
       .toEqual({ projectId: "proj1", country: "us", profile: "new", size: "large", timeoutMinutes: 0, solveCaptchas: false, viewport: { width: 1280, height: 720 } });
   });

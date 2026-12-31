@@ -5,13 +5,20 @@ import { api } from "../lib/api.js";
 import { resolveProjectId } from "../lib/config.js";
 import { success, info, isJSONMode, printJSON, table, fail } from "../lib/format.js";
 
-// Sandbox environments: settings a new sandbox can use (the dashboard's Sandboxes →
-// Environment tab). Server: /api/projects/:id/sandbox-environment (the default environment: its
+// Sandbox environments: settings a new sandbox can use (the dashboard's
+// Environment page). Server: /api/projects/:id/sandbox-environment (the default environment: its
 // variables, the agents' instruction files, GitHub access) and /sandbox-environments (named
-// environments: variables only). `lizard sandbox create -e <name>` picks one.
+// environments: own variables, own instruction files where set, GitHub access on or off).
+// `lizard sandbox create -e <name>` and `lizard browser launch -e <name>` pick one.
 
 interface Summary { id: string; name: string; default: boolean; variableCount: number }
 interface Variable { key: string; value: string }
+/** A named environment. `instructions`: its own files only (null = the project's). Both are absent on an older platform. */
+interface NamedEnvironment {
+  id: string; name: string; variables: Variable[];
+  instructions?: { claudeMd: string | null; agentsMd: string | null };
+  github?: boolean;
+}
 interface ProjectEnvironment {
   variables: Variable[];
   instructions: { claudeMd: string | null; agentsMd: string | null };
@@ -71,16 +78,19 @@ export function registerSandboxEnvironmentCommands(sb: Command) {
   const project = (c: Command) => c.option("-p, --project <id>", "Project (name, slug, or ID). Defaults to the linked project.");
 
   project(sb.command("environments").alias("envs")
-    .description("List the project's sandbox environments: the sets of variables a new sandbox can start with (create -e <name>)"))
+    .description("List the project's sandbox environments: what a new sandbox or browser can start with (-e <name>)"))
     .addHelpText("after", `
-Without -e, lizard sandbox create skips the project's variables, agent instructions and GitHub access.
-Use -e default for all three. A named environment has its own variables and shares the project's
-agent instructions and GitHub access.
+lizard sandbox create starts with the project's default variables, agent instructions and GitHub access.
+Use -e none for none of them. A named environment has its own variables. It can have its own agent
+instructions (else the project's) and can turn the project's GitHub access off.
 
-  lizard sandbox create -e default
+  lizard sandbox create -e none
   lizard sandbox environment-create staging --copy-from default
   lizard sandbox environment-set -e staging API_URL=https://staging.example.com
-  lizard sandbox create -e staging`)
+  lizard sandbox environment-instructions -e staging --claude-md ./CLAUDE.staging.md
+  lizard sandbox environment-github off -e staging
+  lizard sandbox create -e staging
+  lizard browser launch -e staging`)
     .action(async (opts) => {
       const projectId = await resolveProjectId(opts.project);
       const [list, env] = await call(() => Promise.all([
@@ -108,10 +118,21 @@ agent instructions and GitHub access.
     .action(async (name: string | undefined, opts) => {
       const projectId = await resolveProjectId(opts.project);
       if (!isDefault(name)) {
-        const e = await call(() => api.get<{ id: string; name: string; variables: Variable[] }>(named(projectId, name!)));
-        if (isJSONMode()) return printJSON(opts.values ? e : { ...e, variables: e.variables.map((v) => ({ key: v.key })) });
+        const e = await call(() => api.get<NamedEnvironment>(named(projectId, name!)));
+        if (isJSONMode()) {
+          return printJSON({
+            ...e, variables: opts.values ? e.variables : e.variables.map((v) => ({ key: v.key })),
+            ...(e.instructions ? { instructions: { claudeMd: e.instructions.claudeMd !== null, agentsMd: e.instructions.agentsMd !== null } } : {}),
+          });
+        }
         info(chalk.bold(e.name));
-        return printVariables(e.variables, opts.values);
+        printVariables(e.variables, opts.values);
+        if (e.instructions) {
+          const own = (text: string | null) => (text !== null ? "its own" : chalk.dim("the project's"));
+          console.log(`\nAgent instructions  CLAUDE.md: ${own(e.instructions.claudeMd)}   AGENTS.md: ${own(e.instructions.agentsMd)}`);
+        }
+        if (e.github !== undefined) console.log(`GitHub access       ${e.github ? "the project's" : chalk.yellow("off")}`);
+        return;
       }
       const env = await call(() => api.get<ProjectEnvironment>(base(projectId)));
       if (isJSONMode()) {
@@ -125,7 +146,7 @@ agent instructions and GitHub access.
       info(`${chalk.bold("Default")} ${chalk.dim("(the project's own)")}`);
       printVariables(env.variables, opts.values);
       console.log(`\nAgent instructions  CLAUDE.md: ${env.instructions.claudeMd !== null ? "set" : chalk.dim("not set")}   AGENTS.md: ${env.instructions.agentsMd !== null ? "set" : chalk.dim("not set")}`);
-      if (!env.github) console.log(`GitHub access       ${chalk.dim("not set (set it in the dashboard: Sandboxes → Environment)")}`);
+      if (!env.github) console.log(`GitHub access       ${chalk.dim("not set (set it in the dashboard: Environment)")}`);
       else {
         console.log(`GitHub access       ${env.github.enabled ? env.github.access : chalk.yellow("off")}${env.github.workflows ? " + workflows" : ""}, ${env.github.account}`);
         for (const r of env.github.repos) console.log(`  ${r.fullName}`);
@@ -134,8 +155,8 @@ agent instructions and GitHub access.
 
   project(sb.command("environment-create").alias("env-create")
     .argument("<name>", "Name: letters, digits, spaces and . _ -, at most 40 characters")
-    .description("Create a named environment: another set of variables a sandbox can start with")
-    .option("--copy-from <name>", "Start with the variables of another environment (\"default\" or a name)"))
+    .description("Create a named environment: another setup a sandbox or browser can start with")
+    .option("--copy-from <name>", "Start with what another environment has (\"default\" or a name)"))
     .action(async (name: string, opts) => {
       const projectId = await resolveProjectId(opts.project);
       const e = await call(() => api.post<{ id: string; name: string; variables: Variable[] }>(`${base(projectId)}s`, { name, ...(opts.copyFrom ? { copyFrom: opts.copyFrom } : {}) }));
@@ -143,6 +164,7 @@ agent instructions and GitHub access.
       success(`Environment ${chalk.bold(e.name)} created${e.variables.length ? ` with ${e.variables.length} variable${e.variables.length === 1 ? "" : "s"}` : ""}`);
       info(chalk.dim(`  lizard sandbox environment-set -e "${e.name}" KEY=VALUE   add variables`));
       info(chalk.dim(`  lizard sandbox create -e "${e.name}"                     start a sandbox with it`));
+      info(chalk.dim(`  lizard browser launch -e "${e.name}"                     start a browser with it`));
     });
 
   project(sb.command("environment-set").alias("env-set")
@@ -195,7 +217,8 @@ agent instructions and GitHub access.
     });
 
   project(sb.command("environment-instructions").alias("env-instructions")
-    .description("Show or set agent instructions for sandboxes created with an environment (CLAUDE.md, AGENTS.md)")
+    .description("Show or set an environment's agent instructions (CLAUDE.md, AGENTS.md)")
+    .option("-e, --environment <name>", "Environment (default: the project's default environment). A named one follows the project's file until it has its own")
     .option("--claude-md <path>", "Set the user-level CLAUDE.md (Claude Code) from a file")
     .option("--agents-md <path>", "Set the user-level AGENTS.md (Codex, Grok, OpenCode, pi, Prime) from a file")
     .option("--clear-claude-md", "Remove CLAUDE.md")
@@ -209,23 +232,40 @@ agent instructions and GitHub access.
       if (opts.clearClaudeMd) body.claudeMd = null;
       if (opts.clearAgentsMd) body.agentsMd = null;
       if (Object.keys(body).length) {
-        await call(() => api.put(`${base(projectId)}/instructions`, body));
-        if (isJSONMode()) return printJSON({ ok: true, changed: Object.keys(body) });
+        await call(() => api.put(isDefault(opts.environment) ? `${base(projectId)}/instructions` : `${named(projectId, opts.environment)}/instructions`, body));
+        if (isJSONMode()) return printJSON({ ok: true, environment: isDefault(opts.environment) ? "default" : opts.environment, changed: Object.keys(body) });
         return success(`Agent instructions updated: ${Object.entries(body).map(([k, v]) => `${k === "claudeMd" ? "CLAUDE.md" : "AGENTS.md"} ${v === null ? "removed" : "set"}`).join(", ")}`);
       }
-      const env = await call(() => api.get<ProjectEnvironment>(base(projectId)));
+      const unset = isDefault(opts.environment) ? "not set" : "the project's";
+      const env = isDefault(opts.environment)
+        ? await call(() => api.get<ProjectEnvironment>(base(projectId)))
+        : { instructions: (await call(() => api.get<NamedEnvironment>(named(projectId, opts.environment)))).instructions ?? { claudeMd: null, agentsMd: null } };
       if (opts.print) {
         const which = String(opts.print).toLowerCase().replace(/[^a-z]/g, "");
         if (which !== "claudemd" && which !== "agentsmd") fail("--print takes claude-md or agents-md", 2, "USAGE");
         const text = which === "claudemd" ? env.instructions.claudeMd : env.instructions.agentsMd;
         if (isJSONMode()) return printJSON({ file: which === "claudemd" ? "CLAUDE.md" : "AGENTS.md", text });
-        if (text === null) return info("Not set.");
+        if (text === null) return info(isDefault(opts.environment) ? "Not set." : "It has none of its own: it follows the project's.");
         process.stdout.write(text.endsWith("\n") ? text : text + "\n");
         return;
       }
       if (isJSONMode()) return printJSON({ claudeMd: env.instructions.claudeMd !== null, agentsMd: env.instructions.agentsMd !== null });
-      console.log(`CLAUDE.md  ${env.instructions.claudeMd !== null ? `${Buffer.byteLength(env.instructions.claudeMd, "utf8")} bytes` : chalk.dim("not set")}`);
-      console.log(`AGENTS.md  ${env.instructions.agentsMd !== null ? `${Buffer.byteLength(env.instructions.agentsMd, "utf8")} bytes` : chalk.dim("not set")}`);
+      console.log(`CLAUDE.md  ${env.instructions.claudeMd !== null ? `${Buffer.byteLength(env.instructions.claudeMd, "utf8")} bytes` : chalk.dim(unset)}`);
+      console.log(`AGENTS.md  ${env.instructions.agentsMd !== null ? `${Buffer.byteLength(env.instructions.agentsMd, "utf8")} bytes` : chalk.dim(unset)}`);
+    });
+
+  project(sb.command("environment-github").alias("env-github")
+    .argument("<state>", "on or off")
+    .description("Whether new sandboxes and browsers made with a named environment get the project's GitHub access")
+    .requiredOption("-e, --environment <name>", "The named environment"))
+    .action(async (state: string, opts) => {
+      const on = state.trim().toLowerCase();
+      if (on !== "on" && on !== "off") fail("Say on or off", 2, "USAGE");
+      if (isDefault(opts.environment)) fail("The project's own GitHub access is set in the dashboard: Environment", 2, "USAGE");
+      const projectId = await resolveProjectId(opts.project);
+      const e = await call(() => api.patch<{ id: string; name: string; github: boolean }>(named(projectId, opts.environment), { github: on === "on" }));
+      if (isJSONMode()) return printJSON({ id: e.id, name: e.name, github: e.github });
+      success(`GitHub access ${on} for new sandboxes and browsers with ${chalk.bold(e.name)}`);
     });
 }
 

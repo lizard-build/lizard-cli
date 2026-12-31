@@ -15,6 +15,7 @@ import { sandboxShell } from "./sandbox-ssh.js";
 import { startVncTunnel, vncTarget } from "./sandbox-vnc.js";
 import { registerSandboxAgentCommands } from "./agents.js";
 import { registerSandboxEnvironmentCommands } from "./sandbox-environments.js";
+import { AGENTS_HELP, AGENTS_OPTION, parseAgents } from "../lib/agent-choice.js";
 import { registerSandboxScheduleCommands, addCreateScheduleOptions, createScheduleBody, scheduleNewSandbox, scheduleLine } from "./sandbox-schedules.js";
 import { success, info, warn, error, isJSONMode, printJSON, table, statusColor, timeAgo, isTTY, exitWhenWritten } from "../lib/format.js";
 
@@ -236,7 +237,8 @@ export function registerSandbox(program: Command) {
     .option("--proxy <url>", "Send all of the sandbox's internet traffic through your proxy, any supplier: http://user:pass@host:port or socks5://user:pass@host:port. See `lizard sandbox proxy --help`")
     .option("--repo <owner/name>", "Start with this GitHub repository cloned into /workspace/<name>; the sandbox can push and open pull requests to it (only it). Needs GitHub connected and Lizard's GitHub App on the repository's owner")
     .option("--repo-workflows", "With --repo: may also change .github/workflows")
-    .option("-e, --environment <name>", "Start with this sandbox environment of the project (Sandboxes → Environment): `default` for the project's own variables, agent instructions and GitHub access, or a named one. Without -e the sandbox starts with none of them"))
+    .option("-e, --environment <name>", "Start with this sandbox environment of the project (Environment in the dashboard): `default` for the project's own variables, agent instructions and GitHub access, or a named one. Without -e it is `default`; `none` starts with none of them")
+    .option(AGENTS_OPTION, AGENTS_HELP, parseAgents))
     .addHelpText("after", `
 A schedule is set here, when the sandbox is created:
   lizard sandbox create --every 10m --command "python3 /workspace/job.py"
@@ -344,9 +346,10 @@ Prime, use -t claude with --agent grok, opencode, pi or prime.`)
           ...(opts.allowHost?.length ? { allowedHosts: opts.allowHost } : {}),
           ...(opts.proxy ? { proxy: opts.proxy } : {}),
           ...(opts.repo ? { repo: opts.repo, repoWorkflows: !!opts.repoWorkflows } : {}),
-          // No -e: no environment ("none": nothing from the project's Environment tab). -e default
-          // asks for the project's own one.
-          environment: opts.environment || "none",
+          // No -e: the project's default environment, as the server gives it. -e none: none of it.
+          ...(opts.environment ? { environment: opts.environment } : {}),
+          // No --agents: every agent connected in the project, as always.
+          ...(opts.agents ? { agents: opts.agents } : {}),
         };
         try {
           sandbox = await createInDefaultRegion(body, defaultRegion).catch((e: any) => {
@@ -405,6 +408,12 @@ Prime, use -t claude with --agent grok, opencode, pi or prime.`)
         throw new Error("This region's platform does not support --environment yet; the sandbox it started had the project's default variables and was deleted.");
       }
 
+      // The same for agents: an older platform would sign in every one of them.
+      if (opts.agents && !Array.isArray((sandbox as any).agents)) {
+        await api.delete(`/api/sandboxes/${sandbox.id}`).catch(() => {});
+        throw new Error("This region's platform does not support --agents yet; the sandbox it started would have had every agent's login and was deleted.");
+      }
+
       // --with-token: a sandbox that was asked to sign itself in but could not (lzs pauses its
       // sandbox from inside; without the key it would run, and bill, until deleted) is deleted.
       // An older platform says nothing: it signed the sandbox in only if it was handed a liz_ key.
@@ -451,6 +460,7 @@ Prime, use -t claude with --agent grok, opencode, pi or prime.`)
       }
       const usedEnvironment = (sandbox as any).environment as { name: string } | undefined;
       if (usedEnvironment && opts.environment) info(chalk.dim(`  Environment: ${usedEnvironment.name}`));
+      if (opts.agents) info(chalk.dim(`  Agents: ${opts.agents.join(", ") || "none"}`));
       if (scheduled?.schedule) info(chalk.dim(`  Schedule: ${scheduleLine(scheduled.schedule)}`));
       if (scheduled?.error) {
         warn(`The sandbox was created, but its schedule was not: ${scheduled.error}`);

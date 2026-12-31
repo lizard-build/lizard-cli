@@ -1,3 +1,4 @@
+import { AGENTS_HELP, AGENTS_OPTION, parseAgents } from "../lib/agent-choice.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import chalk from "chalk";
@@ -173,6 +174,10 @@ export interface CreateOptions extends PlaceFlags {
   fixedViewport?: boolean;
   allowResizing?: boolean;
   label?: string[];
+  /** The project's environment to start with; left out = its default, `none` = nothing. */
+  environment?: string;
+  /** Agents that get their logins; left out = every connected one, [] = none. */
+  agents?: string[];
 }
 
 const LABEL_KEY_RE = /^[^=\u0000-\u001f\u007f]+$/;
@@ -336,8 +341,11 @@ export function browserCreateBody(opts: CreateOptions, projectId?: string): Reco
   // would go out from the wrong address, or lose the logins, without a word.
   if (opts.profile !== undefined && !opts.profile.trim()) throw new Error("--profile takes a profile's name or id, or `new`");
   if (opts.proxy !== undefined && !/^(https?|socks5h?):\/\//i.test(opts.proxy)) throw new Error("--proxy takes an http://, https:// or socks5:// URL, e.g. http://user:pass@host:port");
+  if (opts.environment !== undefined && !opts.environment.trim()) throw new Error("--environment takes an environment's name, `default` or `none`");
   return {
     ...(projectId ? { projectId } : {}),
+    ...(opts.environment ? { environment: opts.environment.trim() } : {}),
+    ...(opts.agents ? { agents: opts.agents } : {}),
     ...place,
     ...(opts.proxy ? { proxy: opts.proxy } : {}),
     ...(opts.profile ? { profile: opts.profile } : {}),
@@ -527,6 +535,8 @@ Not enabled for every account yet.`);
     .option("--viewport <WxH>", "Window size, e.g. 1920x1080 (default)", parseViewport)
     .option("--no-fixed-viewport", "Let your code emulate another viewport size (by default pages always render at --viewport)")
     .option("--allow-resizing", "Let your code resize the browser window (sites can notice a resized window)")
+    .option("-e, --environment <name>", "Start with this environment of the project (`lizard sandbox environments`): its variables, agent instructions and GitHub access. Default: the project's default one; `none` = none of them")
+    .option(AGENTS_OPTION, AGENTS_HELP, parseAgents)
     .option("--label <key=value>", "A label to find it by later (`browser list --label`); repeatable, up to 10", collect)
     .option("--idempotency-key <key>", "Retry-safe launch: the same key within 24 h answers the browser the first launch made, never a second one"))
     .addHelpText("after", `
@@ -534,6 +544,7 @@ Not enabled for every account yet.`);
   lizard browser launch --country de --profile new --json
   lizard browser launch --profile shop-login --timeout 0
   lizard browser launch --proxy socks5://user:pass@host:1080 --size large
+  lizard browser launch -e staging --agents claude
   lizard browser launch --label job=crawl-42 --label team=growth --idempotency-key crawl-42
 
 Ctrl-C while it starts stops the browser again.`)

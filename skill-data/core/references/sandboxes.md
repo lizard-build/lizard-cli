@@ -231,8 +231,8 @@ lizard sandbox unschedule <sch_id>
 
 ## Environments (what a new sandbox starts with)
 
-Without `-e`, `lizard sandbox create` starts with **None**. It skips the project settings under
-Sandboxes → Environment. Use `lizard sandbox create -e default` to include all three:
+`lizard sandbox create` starts with the project's default environment (Environment in the dashboard).
+Use `lizard sandbox create -e none` to skip it. It has three parts:
 
 - **Variables**: in every process of the sandbox. Stored encrypted; they survive pause and resume.
 - **Agent instructions**: a user-level `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex, Grok, OpenCode,
@@ -240,9 +240,18 @@ Sandboxes → Environment. Use `lizard sandbox create -e default` to include all
 - **GitHub access**: chosen repositories (the first 10) are cloned into `/workspace/<name>` and
   `git` and `gh` are signed in for them, read or write. Set up in the dashboard only.
 
-A project can also hold **named environments**: other complete sets of variables. A sandbox
-created with `-e <name>` gets that environment's variables INSTEAD of the default ones, never both.
-Instructions and GitHub access are the project's, whatever the environment.
+A project can also hold **named environments**. A sandbox or browser started with `-e <name>`:
+
+- gets that environment's variables INSTEAD of the default ones, never both;
+- gets its own `CLAUDE.md` or `AGENTS.md` where it has one, else the project's;
+- gets the project's GitHub access unless the environment has it off. The repositories are chosen
+  once, for the project.
+
+Agent logins (`lizard agents`) are separate: they are the project's, whatever the environment.
+`--agents claude,codex` on `sandbox create` or `browser launch` gives the new machine only those
+agents' logins, `--agents none` gives none; without it, every connected agent is signed in. It is
+fixed at create, forks keep it, and prompts or schedules for another agent are refused
+(`AGENT_NOT_CHOSEN`).
 
 ```bash
 lizard sandbox environments                       # the project's environments, instructions, GitHub access
@@ -256,8 +265,12 @@ lizard sandbox environment-rename staging preview
 lizard sandbox environment-rm preview
 lizard sandbox environment-instructions --claude-md ./CLAUDE.md --agents-md ./AGENTS.md
 lizard sandbox environment-instructions --print claude-md | --clear-agents-md
-lizard sandbox create -e default                  # use the project's default environment
-lizard sandbox create -e staging                  # start with the staging variables
+lizard sandbox environment-instructions -e staging --claude-md ./CLAUDE.staging.md   # its own file; --clear-claude-md goes back to the project's
+lizard sandbox environment-github off -e staging  # new sandboxes and browsers with it get no GitHub access
+lizard sandbox create -e none                     # start with none of it
+lizard sandbox create -e staging                  # start with the staging environment
+lizard sandbox create -e staging --agents claude  # staging, with only Claude Code signed in
+lizard browser launch -e staging                  # the same for a browser (`-e none` for none of it)
 lizard sandbox create --repo owner/name           # one repository of your own, instead of the project's
 ```
 
