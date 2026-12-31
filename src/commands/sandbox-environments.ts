@@ -8,10 +8,12 @@ import { success, info, isJSONMode, printJSON, table, fail } from "../lib/format
 // Sandbox environments: settings a new sandbox can use (the dashboard's
 // Environment page). Server: /api/projects/:id/sandbox-environment (the default environment: its
 // variables, the agents' instruction files, GitHub access) and /sandbox-environments (named
-// environments: own variables, own instruction files where set, GitHub access on or off).
+// environments: own variables, own instruction files where set, own GitHub token where set).
 // `lizard sandbox create -e <name>` and `lizard browser launch -e <name>` pick one.
 
-interface Summary { id: string; name: string; default: boolean; variableCount: number }
+/** A personal access token someone made on GitHub and saved in the dashboard; `{}` for a scoped key, absent on an older platform. */
+interface GithubToken { login?: string; kind?: string; expiresAt?: number | null; scopes?: string[] | null; repos?: { id: number; fullName: string }[] }
+interface Summary { id: string; name: string; default: boolean; variableCount: number; githubToken?: GithubToken | null }
 interface Variable { key: string; value: string }
 /** A named environment. `instructions`: its own files only (null = the project's). Both are absent on an older platform. */
 interface NamedEnvironment {
@@ -82,13 +84,13 @@ export function registerSandboxEnvironmentCommands(sb: Command) {
     .addHelpText("after", `
 lizard sandbox create starts with the project's default variables, agent instructions and GitHub access.
 Use -e none for none of them. A named environment has its own variables. It can have its own agent
-instructions (else the project's) and can turn the project's GitHub access off.
+instructions (else the project's) and its own GitHub token: make one on GitHub and save it in the
+dashboard (Environment > GitHub). git and gh then sign in with it.
 
   lizard sandbox create -e none
   lizard sandbox environment-create staging --copy-from default
   lizard sandbox environment-set -e staging API_URL=https://staging.example.com
   lizard sandbox environment-instructions -e staging --claude-md ./CLAUDE.staging.md
-  lizard sandbox environment-github off -e staging
   lizard sandbox create -e staging
   lizard browser launch -e staging`)
     .action(async (opts) => {
@@ -104,10 +106,12 @@ instructions (else the project's) and can turn the project's GitHub access off.
           github: env.github ? { account: env.github.account, access: env.github.access, enabled: env.github.enabled, repos: env.github.repos.map((r) => r.fullName) } : null,
         });
       }
-      table(["environment", "variables"], list.environments.map((e) => [e.default ? `${e.name} ${chalk.dim("(default)")}` : e.name, String(e.variableCount)]));
+      table(["environment", "variables", "github token"], list.environments.map((e) => [
+        e.default ? `${e.name} ${chalk.dim("(default)")}` : e.name, String(e.variableCount), e.githubToken ? tokenText(e.githubToken) : chalk.dim("none"),
+      ]));
       const files = [env.instructions.claudeMd !== null && "CLAUDE.md", env.instructions.agentsMd !== null && "AGENTS.md"].filter(Boolean);
       info(chalk.dim(`Agent instructions: ${files.length ? files.join(", ") : "none"}`));
-      info(chalk.dim(`GitHub access: ${!env.github ? "not set" : `${env.github.enabled ? env.github.access : "off"}, ${env.github.repos.length} ${env.github.repos.length === 1 ? "repository" : "repositories"} of ${env.github.account}`}`));
+      info(chalk.dim(`Project's GitHub access: ${!env.github ? "not set" : `${env.github.enabled ? env.github.access : "off"}, ${env.github.repos.length} ${env.github.repos.length === 1 ? "repository" : "repositories"} of ${env.github.account}`}`));
       if (!list.canCreate) info(chalk.dim("More than one environment per project is not available on this account yet."));
     });
 
@@ -118,10 +122,11 @@ instructions (else the project's) and can turn the project's GitHub access off.
     .action(async (name: string | undefined, opts) => {
       const projectId = await resolveProjectId(opts.project);
       if (!isDefault(name)) {
-        const e = await call(() => api.get<NamedEnvironment>(named(projectId, name!)));
+        const [e, list] = await call(() => Promise.all([api.get<NamedEnvironment>(named(projectId, name!)), environmentList(projectId)]));
+        const token = list.find((x) => x.id === e.id)?.githubToken ?? null;
         if (isJSONMode()) {
           return printJSON({
-            ...e, variables: opts.values ? e.variables : e.variables.map((v) => ({ key: v.key })),
+            ...e, githubToken: token, variables: opts.values ? e.variables : e.variables.map((v) => ({ key: v.key })),
             ...(e.instructions ? { instructions: { claudeMd: e.instructions.claudeMd !== null, agentsMd: e.instructions.agentsMd !== null } } : {}),
           });
         }
@@ -131,13 +136,15 @@ instructions (else the project's) and can turn the project's GitHub access off.
           const own = (text: string | null) => (text !== null ? "its own" : chalk.dim("the project's"));
           console.log(`\nAgent instructions  CLAUDE.md: ${own(e.instructions.claudeMd)}   AGENTS.md: ${own(e.instructions.agentsMd)}`);
         }
-        if (e.github !== undefined) console.log(`GitHub access       ${e.github ? "the project's" : chalk.yellow("off")}`);
+        if (token) printToken(token);
+        else if (e.github !== undefined) console.log(`GitHub access       ${e.github ? "the project's" : chalk.yellow("off")}`);
         return;
       }
-      const env = await call(() => api.get<ProjectEnvironment>(base(projectId)));
+      const [env, list] = await call(() => Promise.all([api.get<ProjectEnvironment>(base(projectId)), environmentList(projectId)]));
+      const token = list.find((x) => x.default)?.githubToken ?? null;
       if (isJSONMode()) {
         return printJSON({
-          id: "default", name: "Default",
+          id: "default", name: "Default", githubToken: token,
           variables: opts.values ? env.variables : env.variables.map((v) => ({ key: v.key })),
           instructions: { claudeMd: env.instructions.claudeMd !== null, agentsMd: env.instructions.agentsMd !== null },
           github: env.github ? { account: env.github.account, access: env.github.access, workflows: env.github.workflows, enabled: env.github.enabled, repos: env.github.repos.map((r) => r.fullName) } : null,
@@ -146,7 +153,8 @@ instructions (else the project's) and can turn the project's GitHub access off.
       info(`${chalk.bold("Default")} ${chalk.dim("(the project's own)")}`);
       printVariables(env.variables, opts.values);
       console.log(`\nAgent instructions  CLAUDE.md: ${env.instructions.claudeMd !== null ? "set" : chalk.dim("not set")}   AGENTS.md: ${env.instructions.agentsMd !== null ? "set" : chalk.dim("not set")}`);
-      if (!env.github) console.log(`GitHub access       ${chalk.dim("not set (set it in the dashboard: Environment)")}`);
+      if (token) printToken(token);
+      else if (!env.github) console.log(`GitHub access       ${chalk.dim("not set (set it in the dashboard: Environment)")}`);
       else {
         console.log(`GitHub access       ${env.github.enabled ? env.github.access : chalk.yellow("off")}${env.github.workflows ? " + workflows" : ""}, ${env.github.account}`);
         for (const r of env.github.repos) console.log(`  ${r.fullName}`);
@@ -253,20 +261,23 @@ instructions (else the project's) and can turn the project's GitHub access off.
       console.log(`CLAUDE.md  ${env.instructions.claudeMd !== null ? `${Buffer.byteLength(env.instructions.claudeMd, "utf8")} bytes` : chalk.dim(unset)}`);
       console.log(`AGENTS.md  ${env.instructions.agentsMd !== null ? `${Buffer.byteLength(env.instructions.agentsMd, "utf8")} bytes` : chalk.dim(unset)}`);
     });
+}
 
-  project(sb.command("environment-github").alias("env-github")
-    .argument("<state>", "on or off")
-    .description("Whether new sandboxes and browsers made with a named environment get the project's GitHub access")
-    .requiredOption("-e, --environment <name>", "The named environment"))
-    .action(async (state: string, opts) => {
-      const on = state.trim().toLowerCase();
-      if (on !== "on" && on !== "off") fail("Say on or off", 2, "USAGE");
-      if (isDefault(opts.environment)) fail("The project's own GitHub access is set in the dashboard: Environment", 2, "USAGE");
-      const projectId = await resolveProjectId(opts.project);
-      const e = await call(() => api.patch<{ id: string; name: string; github: boolean }>(named(projectId, opts.environment), { github: on === "on" }));
-      if (isJSONMode()) return printJSON({ id: e.id, name: e.name, github: e.github });
-      success(`GitHub access ${on} for new sandboxes and browsers with ${chalk.bold(e.name)}`);
-    });
+async function environmentList(projectId: string): Promise<Summary[]> {
+  return (await api.get<{ environments: Summary[] }>(`${base(projectId)}s`)).environments;
+}
+
+/** Whose token, and when it ends. */
+function tokenText(t: GithubToken): string {
+  if (!t.login) return "set";
+  if (t.expiresAt == null) return t.login;
+  const day = new Date(t.expiresAt).toISOString().slice(0, 10);
+  return `${t.login}, ${t.expiresAt < Date.now() ? chalk.yellow(`expired ${day}`) : `until ${day}`}`;
+}
+
+function printToken(t: GithubToken) {
+  console.log(`GitHub token        ${tokenText(t)}${t.scopes?.length ? ` (${t.scopes.join(", ")})` : ""}`);
+  for (const r of t.repos ?? []) console.log(`  ${r.fullName} ${chalk.dim("(cloned into new sandboxes)")}`);
 }
 
 function printVariables(vars: Variable[], values: boolean) {
