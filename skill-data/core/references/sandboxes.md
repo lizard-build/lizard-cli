@@ -247,7 +247,11 @@ A project can also hold **named environments**. A sandbox or browser started wit
 - gets the project's GitHub access unless the environment has it off. The repositories are chosen
   once, for the project.
 
-Agent logins (`lizard agents`) are the project's, whatever the environment.
+Agent logins (`lizard agents`) are separate: they are the project's, whatever the environment.
+`--agents claude,codex` on `sandbox create` or `browser launch` gives the new machine only those
+agents' logins, `--agents none` gives none; without it, every connected agent is signed in. It is
+fixed at create, forks keep it, and prompts or schedules for another agent are refused
+(`AGENT_NOT_CHOSEN`).
 
 ```bash
 lizard sandbox environments                       # the project's environments, instructions, GitHub access
@@ -265,6 +269,7 @@ lizard sandbox environment-instructions -e staging --claude-md ./CLAUDE.staging.
 lizard sandbox environment-github off -e staging  # new sandboxes and browsers with it get no GitHub access
 lizard sandbox create -e none                     # start with none of it
 lizard sandbox create -e staging                  # start with the staging environment
+lizard sandbox create -e staging --agents claude  # staging, with only Claude Code signed in
 lizard browser launch -e staging                  # the same for a browser (`-e none` for none of it)
 lizard sandbox create --repo owner/name           # one repository of your own, instead of the project's
 ```
