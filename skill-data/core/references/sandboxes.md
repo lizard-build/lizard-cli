@@ -285,8 +285,8 @@ lizard sandbox create --repo owner/name           # one repository of your own, 
 - `create --repo owner/name` (add `--repo-workflows` to let it change `.github/workflows`) gives the
   sandbox write access to that one repository, cloned into `/workspace/<name>`, in place of the
   project's GitHub access. It needs your own GitHub sign-in and a key with no scopes.
-- Not on every account yet: the commands answer `SANDBOX_ENVIRONMENT_NOT_ENABLED`, and creating a
-  second environment `SANDBOX_ENVIRONMENTS_NOT_ENABLED`.
+- Code in the machine can read all of it: the variables, the GitHub token and the agents' logins.
+  Pass `-e none --agents none` for code you do not trust.
 
 ## Desktop (computer use)
 
@@ -339,6 +339,7 @@ Lizard Browsers are Chrome in the cloud that your code drives over CDP. Not ever
 lizard browser launch --json                              # `cdpUrl` in the answer; takes 2 to 15 s
 lizard browser launch --country us --profile new --json   # residential proxy in the US, a new saved profile
 lizard browser launch --proxy http://user:pass@host:port  # your own proxy instead
+lizard browser launch -e none --agents none               # nothing from the project's environment, no agent logins
 lizard browser launch --size large                       # small, medium (default), large or big (16 vCPU, 32 GB; paid plans)
 lizard browser list --status running
 lizard browser show <id>                                  # URLs, cost so far, proxy traffic
@@ -364,6 +365,7 @@ const page = context.pages()[0] ?? await context.newPage()
 - Prices are those of a sandbox of the same size (`-s small|medium|large|big`, medium by default). Residential proxy traffic is billed per GB on top, sent and received; `lizard browser countries` prints the price. Your own proxy and no proxy cost nothing extra.
 - `--profile <name>` needs a profile that exists; `new` makes one with a random name. One running browser can use a profile at a time (`PROFILE_IN_USE`).
 - `cdpUrl`, `liveUrl` and `desktopUrl` hold access tokens: whoever has one controls or watches the browser. Keep them out of logs, issues and chat.
+- A browser starts with the project's default environment and agent logins, as a sandbox does ([Environments](#environments-what-a-new-sandbox-starts-with)); `-e` and `--agents` change that. Whoever has its URL can read the environment's variables and GitHub token through Chrome: launch with `-e none --agents none` when someone else gets the URL.
 - CAPTCHAs are solved automatically unless you pass `--no-captcha`.
 - **Files:** Playwright's `download.saveAs()` cannot reach the browser's disk: use `lizard browser downloads` and `download`. Its `setInputFiles` sends local files by itself, so it needs no upload. Puppeteer takes the path that `lizard browser upload` prints: `input.uploadFile(path)`; so does CDP `DOM.setFileInputFiles`.
 - **Labels and retries:** `launch --label job=crawl-42` (repeat for more, up to 10), then `list --label job=crawl-42` (all must match). `list` gives 50 a page: `--all` follows every page, or pass `nextCursor` back with `--cursor`. `launch --idempotency-key <key>`: a retry with the same key within 24 h answers the first launch's browser, even one that is stopped by now (check `status`), and starts no second one. Ctrl-C or SIGTERM while `launch` waits stops the browser again (exit code `5`, `CANCELLED`); with an idempotency key it stays running.

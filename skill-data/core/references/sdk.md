@@ -41,6 +41,7 @@ Options for `create()` (TypeScript / Python):
 | `onTimeout` / `on_timeout` | What the end of the lifetime does: `"delete"` (default) or `"pause"` (paused files only, like `pause()`; a resume runs with no lifetime until `setTimeout` sets one). Firecracker sandboxes only (400 `ON_TIMEOUT_PAUSE_UNSUPPORTED`); not on the Pro trial (403 `TRIAL_ON_TIMEOUT_PAUSE`) |
 | `idleTimeoutMs` / `idle_timeout_ms` | Pause the sandbox (files only) once it has been idle this long, 60000–604800000 ms; off by default. Idle = almost no CPU, almost nothing sent, no API calls on it. Change later with `setIdleTimeout(ms \| null)` / `set_idle_timeout(ms \| None)`. Firecracker only (400 `IDLE_PAUSE_UNSUPPORTED`); not every account yet (403 `IDLE_PAUSE_UNAVAILABLE`) |
 | `envs` | Environment variables for every command in the sandbox (up to 256) |
+| `environment` | A named environment of the project, by name or ID, or `"none"`; without it, the project's default one (variables, agent instructions, GitHub access). `browsers.create()` takes it too, and `agents`: `["claude"]` for only those logins, `[]` for none (SDK 1.0.47 or later). Sandbox `create()` has no `agents` yet: use the CLI's `--agents` |
 | `metadata` | Your own string labels, returned by `getInfo()` / `get_info()` (up to 64) |
 | `region` | Region ID; omit to use the platform default |
 | `volumeName` / `volume_name`, `volumeId` / `volume_id` | Attach a persistent volume at `/workspace` |
