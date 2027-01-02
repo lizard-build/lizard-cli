@@ -131,7 +131,7 @@ exit code.
 Run a coding agent in a sandbox made from the `claude` or `codex` template (`-t claude`, `-t codex`) on the user's own credentials. Grok, OpenCode, pi and Prime have no template: use `-t claude` and pass `--agent`; the first prompt installs the agent, so it takes longer. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. A template without Node can't run agents.
 
 - `lizard agents` — your credentials in the linked project (or `-p <project>`) and which agents can run.
-  Connect them per project (here or in the dashboard: the project's Sandboxes › Agents); they sign in
+  Connect them per project (here or in the dashboard: the project's Environment › Agents); they sign in
   your sandboxes in that project only, for every agent that accepts them. A new project starts empty.
 - `lizard agents login chatgpt|grok` — ChatGPT or Grok subscription via device code.
   `lizard agents add claude` (token from `claude setup-token`), `add anthropic|openai|openrouter|llmgateway|deepseek|xai` for API keys.
@@ -254,9 +254,21 @@ A project can also hold **named environments**. A sandbox or browser started wit
 
 Agent logins (`lizard agents`) are separate: they are the project's, whatever the environment.
 `--agents claude,codex` on `sandbox create` or `browser launch` gives the new machine only those
-agents' logins, `--agents none` gives none; without it, every connected agent is signed in. It is
+agents' logins, `--agents none` gives none; without it, the machine gets the login of every connected
+agent. `lizard sandbox prompt` signs all of them in. In a shell, Claude Code and agents on API keys are
+signed in; if Codex or Grok asks for a login there, run it with `sandbox prompt`. The choice is
 fixed at create, forks keep it, and prompts or schedules for another agent are refused
 (`AGENT_NOT_CHOSEN`).
+
+**When to offer one.** If you set the same variables, instructions or GitHub access in a second sandbox,
+or the user says they keep doing so, offer to save them as an environment, then start the next ones with
+`-e <name>`:
+
+- Ask before you save: everyone in the project can use it. Use a named environment; changing the default
+  one changes every new sandbox and browser of the project.
+- Load secrets from a file with `--from-file`, so the values stay out of the chat and the command line.
+- An environment holds no packages or files. For installed tools, save a snapshot and
+  use both: `lizard sandbox create --snapshot <id> -e <name>`.
 
 ```bash
 lizard sandbox environments                       # the project's environments, and whose GitHub token each has
