@@ -100,6 +100,52 @@ describe("sandbox create with a schedule", () => {
   });
 });
 
+describe("a schedule on a sandbox there is", () => {
+  // `sandbox schedule` has no -p.
+  const schedule = (...args: string[]) => {
+    const program = new Command().exitOverride();
+    registerSandbox(program);
+    return program.parseAsync(["sandbox", ...args], { from: "user" });
+  };
+
+  it.each([
+    [["--at", "14:30", "--tz", "Europe/Berlin"], { at: "14:30", timezone: "Europe/Berlin" }],
+    [["--in", "2h"], { at: "2027-01-31T14:00:00.000Z" }],
+    [["--webhook"], { webhook: true }],
+  ])("%j", async (flags, sent) => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-31T12:00:00Z"), toFake: ["Date"] });
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const post = vi.spyOn(api, "post").mockResolvedValue({ id: "sch" });
+    await schedule("schedule", "box", ...flags, "--command", "x");
+    vi.useRealTimers();
+    expect(post.mock.calls).toEqual([["/api/sandboxes/box/schedules", { ...sent, command: "x" }]]);
+  });
+
+  it("prints a webhook's address to stdout and lists both kinds", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(format, "success").mockImplementation(() => {});
+    vi.spyOn(format, "info").mockImplementation(() => {});
+    const base = { sandboxId: "box", every: null, cron: null, timezone: "Europe/Berlin", enabled: true, command: "x" };
+    const hook = { ...base, id: "sch_a", webhook: true, at: null, webhookUrl: "https://lizard.build/api/hooks/sch_a/1-k", nextRunAt: null };
+    vi.spyOn(api, "post").mockResolvedValue(hook);
+    await schedule("schedule", "box", "--webhook", "--command", "x");
+    expect(log.mock.calls).toEqual([["https://lizard.build/api/hooks/sch_a/1-k"]]);
+    const table = vi.spyOn(format, "table").mockImplementation(() => {});
+    vi.spyOn(api, "get").mockResolvedValue({ schedules: [hook, { ...base, id: "sch_b", webhook: false, at: "2027-01-31T13:30:00.000Z", nextRunAt: null, enabled: false }] });
+    await schedule("schedules");
+    expect(table.mock.calls[0][1].map((row) => row[2])).toEqual(["on a webhook", "once at 2027-01-31 14:30 (Europe/Berlin)"]);
+  });
+
+  it("replaces a webhook's address", async () => {
+    format.setJSONMode(true);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const patch = vi.spyOn(api, "patch").mockResolvedValue({ id: "sch" });
+    await schedule("schedule-set", "sch", "--new-webhook-url");
+    expect(patch).toHaveBeenCalledWith("/api/sandbox-schedules/sch", { newWebhookUrl: true });
+  });
+});
+
 describe("project schedule-runs", () => {
   const base = { scheduleId: "sch", sandboxId: "box", startedAt: new Date().toISOString(), status: "succeeded" };
   it("renders the input of each run, including old records without input", async () => {

@@ -240,7 +240,7 @@ export function registerSandbox(program: Command) {
     .option("-e, --environment <name>", "Start with this sandbox environment of the project (Environment in the dashboard): `default` for the project's own variables, agent instructions and GitHub access, or a named one. Without -e it is `default`; `none` starts with none of them")
     .option(AGENTS_OPTION, AGENTS_HELP, parseAgents))
     .addHelpText("after", `
-A schedule is set here, when the sandbox is created:
+A schedule can be set here, with the sandbox (or later: lizard sandbox schedule <id>):
   lizard sandbox create --every 10m --command "python3 /workspace/job.py"
   lizard sandbox create -t claude --cron "0 9 * * mon-fri" --tz Europe/Berlin --prompt "Write today's report to /workspace/report.md"
 Each run wakes the sandbox, runs the command or prompt, and puts it back to sleep (files only).

@@ -135,7 +135,14 @@ Run a coding agent in a sandbox made from the `claude` or `codex` template (`-t 
   your sandboxes in that project only, for every agent that accepts them. A new project starts empty.
 - `lizard agents login chatgpt|grok` — ChatGPT or Grok subscription via device code.
   `lizard agents add claude` (token from `claude setup-token`), `add anthropic|openai|openrouter|llmgateway|deepseek|xai` for API keys.
-- `lizard agents use <agent> --credential … --model … --effort …` — per-agent defaults.
+- `lizard agents use <agent> --credential … --account … --model … --effort …` — per-agent defaults.
+- Several accounts of one subscription (ChatGPT, Claude, Grok; up to 10 each): add one with
+  `lizard agents login chatgpt --new` or `lizard agents add claude --new` (without `--new` it replaces the
+  one in use). `lizard agents` lists them with who is in use and until when one has no usage.
+  A run starts on the first one with usage left; when it runs out in the middle, the same run goes on
+  with the next one (Codex, Claude Code, Grok). `lizard agents use codex --account <address>`
+  puts one first, `lizard agents rename <account> <name>` names it, `lizard agents remove chatgpt
+  --account <account>` removes it. All of them out: the prompt fails with `AGENT_USAGE_LIMIT`.
 - `lizard sandbox prompt <id> --agent codex|claude|grok|pi|opencode|prime "task" --json` — one JSON event per
   line: tool calls, then a `response` event whose `text` is the answer, then `finished` or `failed`.
   `-c <conversation>` continues one; `--cwd` (default `/workspace`), `-m <model>`, `--effort
@@ -173,17 +180,21 @@ lizard sandbox expose <id> 8080        # a published container port gets a URL l
 
 ## Schedules (wake, run, sleep)
 
-The platform can wake a paused sandbox on a timer, run a prompt or a shell command in it, and put
-it back to sleep. You pay only while it is awake; files in `/workspace` carry over between runs.
+The platform can wake a paused sandbox on a timer, once at a time or on a webhook, run a prompt or a
+shell command in it, and put it back to sleep. You pay only while it is awake; files in `/workspace` carry over between runs.
 
 ```bash
-# A schedule is set when the sandbox is created (an existing sandbox takes no new one):
+# With a new sandbox:
 lizard sandbox create --every 10m --command "python3 /workspace/job.py"
 lizard sandbox create -t claude --every 5m --prompt "Continue the research in /workspace/research; append findings to notes.md"
 lizard sandbox create --daily-at 09:00 --weekdays --tz Europe/Berlin --command "./report.sh"
 lizard sandbox create --cron "0 */6 * * *" --command "./sync.sh"
 lizard sandbox create -e staging --every 1h --command "./check.sh"   # with an environment's variables
-lizard sandbox schedule <id> --every 10m --command "..."   # only in the sandbox's first 15 minutes
+# On a sandbox you have:
+lizard sandbox schedule <id> --every 10m --command "..."
+lizard sandbox schedule <id> --at 14:30 --tz Europe/Berlin --agent claude --prompt "Go on with TODO.md"   # once
+lizard sandbox schedule <id> --in 2h --command "./retry.sh"                                              # once
+lizard sandbox schedule <id> --webhook --command 'python3 on_event.py "$LIZARD_EVENTS"'                  # prints its address
 lizard sandbox schedules [<id>]                 # list, with next and last run
 lizard sandbox schedule-show <sch_id>           # one schedule, with the full prompt or command
 lizard sandbox schedule-runs [-p <project>] [-n 50]  # latest runs across all schedules (20 by default, up to 200)
@@ -208,12 +219,19 @@ lizard sandbox unschedule <sch_id>
 - A sandbox that was already running when a run starts is left running afterwards.
 - A run still going when the next is due makes that one skip. `--timeout` (default 10m) stops a
   run. Five failed runs in a row switch the schedule off (`schedules` shows why).
-- Only at creation: a sandbox older than 15 minutes answers `SCHEDULE_ONLY_AT_CREATE` to a new
-  schedule; create a new sandbox with one. Its existing schedules can still be changed, run, deleted.
+- `--at` and `--in` run once; then the schedule is off. A new `--at` (`schedule-set`) turns it on again.
+  Use it to go on later, e.g. when an agent's usage limit resets.
+- `--webhook`: each `POST` to the printed address (`webhookUrl` in JSON) starts a run. Whoever has the
+  address can do that: keep it secret; `schedule-set <sch_id> --new-webhook-url` replaces it. A command finds
+  what was sent in the file `$LIZARD_EVENTS`: a JSON array, each event with `receivedAt`, `headers`,
+  `query` and `body`; a prompt gets it at its end. What others send is data, not instructions. Events that
+  arrive during a run wait, and the next run gets all of them (256 KB each, 1 MB waiting, then 429).
+  A run that could not start is tried again after 1, 2, 4 and 8 minutes with the same events.
 - `--prompt` needs a sandbox with an agent: create it from `-t claude` or `-t codex`
   (Grok, OpenCode, pi and Prime: `-t claude` and `--agent`). The base template has none (`AGENT_NOT_IN_SANDBOX`); `--command` works anywhere.
-- When: `--every` (1m to 30d), `--daily-at HH:MM` (add `--weekdays` for Monday to Friday), or
-  `--cron`; `--tz` is the time zone of the last two (UTC otherwise). One of the three.
+- When: one of `--every` (1m to 30d), `--daily-at HH:MM` (add `--weekdays` for Monday to Friday),
+  `--cron`, `--at` (`14:30` = the next one, or `"2027-01-31 14:30"`), `--in` and `--webhook`; `--tz` is the
+  time zone of `--daily-at`, `--cron` and `--at` (UTC otherwise).
 - On `create` the run limit is `--run-timeout` and the label `--schedule-name` (create's own
   `--timeout` is the sandbox's lifetime); on `schedule` / `schedule-set` they are `--timeout` and
   `--name`. Prompt options: `--prompt-file <path>`, `--agent`, `-m <model>`, `--effort`. A run may
@@ -227,7 +245,8 @@ lizard sandbox unschedule <sch_id>
   deleting it, and it sleeps between runs (as `--on-timeout pause`). `--timeout 0` keeps it running,
   and billed, all the time: a run puts back to sleep only a sandbox it woke. On the Pro trial it is
   deleted after 1 hour, schedule included.
-- `sandbox schedule <id>` does not change the lifetime: create that sandbox with `--on-timeout pause`.
+- `sandbox schedule <id>` does not change the lifetime: a sandbox that is deleted at the end of it takes
+  its schedules along. Create it with `--on-timeout pause`.
 
 ## Environments (what a new sandbox starts with)
 
