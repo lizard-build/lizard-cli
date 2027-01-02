@@ -5,13 +5,14 @@ import { api } from "../lib/api.js";
 import { resolveProjectId } from "../lib/config.js";
 import { success, info, isJSONMode, printJSON, table, timeAgo, fail } from "../lib/format.js";
 
-// Sandbox schedules: the platform wakes a paused sandbox on a timer, runs a prompt (the coding
-// agent) or a shell command in it, and puts it back to sleep. Server: /api/sandboxes/:id/schedules
+// Sandbox schedules: the platform wakes a paused sandbox on a timer, once at a time or on a webhook,
+// runs a prompt (the coding agent) or a shell command in it, and puts it back to sleep. Server: /api/sandboxes/:id/schedules
 // and /api/sandbox-schedules/:sid.
 
 interface Schedule {
   id: string; sandboxId: string; name: string | null;
   every: string | null; cron: string | null; timezone: string;
+  at?: string | null; webhook?: boolean; webhookUrl?: string | null;
   kind: "prompt" | "command"; prompt: string | null; command: string | null;
   agent: string | null; model: string | null; timeoutSeconds: number; keepMemory: boolean;
   enabled: boolean; disabledReason: string | null; nextRunAt: string | null; running: boolean;
@@ -39,7 +40,9 @@ export function dailyCron(at: string, weekdays: boolean): string {
   return `${Number(m![2])} ${Number(m![1])} * * ${weekdays ? "1-5" : "*"}`;
 }
 
-const when = (s: Schedule) => (s.every ? `every ${s.every}` : `cron ${s.cron}${s.timezone !== "UTC" ? ` (${s.timezone})` : ""}`);
+// sv-SE writes a date as 2027-01-31 14:30.
+const clock = (iso: string, timeZone: string) => new Date(iso).toLocaleString("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" });
+const when = (s: Schedule) => (s.webhook ? "on a webhook" : s.at ? `once at ${clock(s.at, s.timezone)} (${s.timezone})` : s.every ? `every ${s.every}` : `cron ${s.cron}${s.timezone !== "UTC" ? ` (${s.timezone})` : ""}`);
 const what = (s: Schedule | Run) => {
   const text = s.command ?? s.prompt;
   if (text == null) return chalk.dim("Not recorded");
@@ -61,6 +64,7 @@ function printSchedule(s: Schedule) {
   console.log(`${chalk.bold(s.id)}${s.name ? `  ${s.name}` : ""}  ${s.enabled ? chalk.green("on") : chalk.dim("off")}`);
   console.log(`  sandbox   ${s.sandboxId}`);
   console.log(`  when      ${when(s)}${s.enabled && s.nextRunAt ? chalk.dim(`  (next ${inFuture(s.nextRunAt)})`) : ""}`);
+  if (s.webhookUrl) console.log(`  webhook   ${s.webhookUrl}`);
   console.log(`  runs      ${what(s)}`);
   console.log(`  timeout   ${s.timeoutSeconds}s${s.keepMemory ? "   sleeps with memory" : ""}`);
   if (s.lastRunAt) console.log(`  last run  ${runStatus(s.running ? "running" : s.lastStatus)} ${chalk.dim(timeAgo(s.lastRunAt))}`);
@@ -73,7 +77,10 @@ function addTaskOptions(c: Command, forCreate: boolean) {
     .option("--cron <expr>", 'Cron instead: "m h dom mon dow", e.g. "*/5 * * * *", "0 9 * * mon-fri", @daily')
     .option("--daily-at <HH:MM>", "Once a day at this time instead (24 h, in --tz; UTC by default)")
     .option("--weekdays", "With --daily-at: Monday to Friday only")
-    .option("--tz <zone>", "Time zone for --daily-at and --cron (IANA name, e.g. Europe/Berlin)")
+    .option("--at <time>", 'Once, at this time: "14:30" (the next one) or "2027-01-31 14:30", in --tz (UTC by default)')
+    .option("--in <duration>", "Once, this long from now, e.g. 30m, 2h", parseDuration)
+    .option("--webhook", "On each POST to the address this prints")
+    .option("--tz <zone>", "Time zone for --daily-at, --at and --cron (IANA name, e.g. Europe/Berlin)")
     .option("--prompt <text>", "Run the coding agent with this prompt (a new conversation each run)")
     .option("--prompt-file <path>", "Read the prompt from a file")
     .option("--command <cmd>", "Run this shell command instead (in /workspace, as root)")
@@ -100,7 +107,10 @@ export function addCreateScheduleOptions(c: Command): Command {
     .option("--cron <expr>", 'Schedule by cron instead: "m h dom mon dow", e.g. "0 9 * * mon-fri", @daily')
     .option("--daily-at <HH:MM>", "Once a day at this time instead (24 h, in --tz; UTC by default)")
     .option("--weekdays", "With --daily-at: Monday to Friday only")
-    .option("--tz <zone>", "Time zone for --daily-at and --cron (IANA name, e.g. Europe/Berlin)")
+    .option("--at <time>", 'Once, at this time: "14:30" (the next one) or "2027-01-31 14:30", in --tz (UTC by default)')
+    .option("--in <duration>", "Once, this long from now, e.g. 30m, 2h", parseDuration)
+    .option("--webhook", "On each POST to the address this prints")
+    .option("--tz <zone>", "Time zone for --daily-at, --at and --cron (IANA name, e.g. Europe/Berlin)")
     .option("--command <cmd>", "Schedule: run this shell command (in /workspace, as root)")
     .option("--prompt <text>", "Schedule: run the coding agent with this prompt, a new conversation each run (needs an agent template: -t claude, codex, ...)")
     .option("--prompt-file <path>", "Schedule: read the prompt from a file")
@@ -113,15 +123,15 @@ export function addCreateScheduleOptions(c: Command): Command {
 
 /** The schedule a `sandbox create` asked for, checked before anything is created; null: none. */
 export function createScheduleBody(opts: Record<string, any>): Record<string, unknown> | null {
-  const timing = [opts.every, opts.cron, opts.dailyAt].some((value) => value !== undefined);
+  const timing = timings(opts).length > 0;
   if (opts.weekdays && !opts.dailyAt) fail("--weekdays goes with --daily-at HH:MM, e.g. --daily-at 09:00 --weekdays", 2, "USAGE");
   const task = [opts.prompt, opts.promptFile, opts.command].some((value) => value !== undefined);
   const extras = ["tz", "weekdays", "agent", "model", "effort", "runTimeout", "scheduleName"].filter((k) => opts[k] !== undefined);
   if (!timing && !task) {
-    if (extras.length) fail("These options belong to a schedule: add --every 10m (or --daily-at 09:00, or --cron) and --command \"...\" (or --prompt)", 2, "USAGE");
+    if (extras.length) fail("These options belong to a schedule: add --every 10m (or another of its times, see --help) and --command \"...\" (or --prompt)", 2, "USAGE");
     return null;
   }
-  if (!timing) fail("Say when the schedule runs: --every 5m, --daily-at 09:00, or --cron \"*/5 * * * *\"", 2, "USAGE");
+  if (!timing) fail(`Say when the schedule runs: ${WHEN}`, 2, "USAGE");
   if (!task) fail("Say what the schedule runs: --command \"...\" or --prompt \"...\"", 2, "USAGE");
   return taskBody({ ...opts, timeout: opts.runTimeout, name: opts.scheduleName });
 }
@@ -140,13 +150,14 @@ export async function scheduleNewSandbox(sandboxId: string, body: Record<string,
 }
 
 /** One line for `sandbox create`'s output. */
-export const scheduleLine = (s: Schedule) => `${s.id}: ${when(s)}${s.nextRunAt ? `, first run ${inFuture(s.nextRunAt)}` : ""}`;
+export const scheduleLine = (s: Schedule) => `${s.id}: ${when(s)}${s.webhookUrl ? `, POST ${s.webhookUrl}` : s.nextRunAt ? `, ${s.at ? "" : "first run "}${inFuture(s.nextRunAt)}` : ""}`;
+
+const WHEN = '--every 5m, --daily-at 09:00, --cron "*/5 * * * *", --at 14:30, --in 30m or --webhook';
+const timings = (opts: Record<string, unknown>) => ["every", "cron", "dailyAt", "at", "in", "webhook"].filter((k) => opts[k] !== undefined);
 
 function taskBody(opts: Record<string, any>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
-  if ([opts.every, opts.cron, opts.dailyAt].filter((value) => value !== undefined).length > 1) {
-    fail("Give one of --every, --daily-at and --cron", 2, "USAGE");
-  }
+  if (timings(opts).length > 1) fail("Give one of --every, --daily-at, --cron, --at, --in and --webhook", 2, "USAGE");
   if ([opts.command, opts.prompt, opts.promptFile].filter((value) => value !== undefined).length > 1) {
     fail("Give one of --command, --prompt and --prompt-file", 2, "USAGE");
   }
@@ -155,6 +166,9 @@ function taskBody(opts: Record<string, any>): Record<string, unknown> {
   if (opts.dailyAt) {
     body.cron = dailyCron(opts.dailyAt, !!opts.weekdays);
   } else if (opts.weekdays) fail("--weekdays goes with --daily-at HH:MM", 2, "USAGE");
+  if (opts.at) body.at = opts.at;
+  if (opts.in !== undefined) body.at = new Date(Date.now() + opts.in * 1000).toISOString();
+  if (opts.webhook) body.webhook = true;
   if (opts.tz) body.timezone = opts.tz;
   if (opts.promptFile) body.prompt = fs.readFileSync(opts.promptFile, "utf8");
   if (opts.prompt) body.prompt = opts.prompt;
@@ -172,7 +186,7 @@ export function registerSandboxScheduleCommands(sb: Command) {
   addTaskOptions(
     sb.command("schedule")
       .argument("<id>", "Sandbox ID")
-      .description("Set a schedule on a sandbox you just created (its first 15 minutes): wake it, run a prompt or command, put it back to sleep. Usually set at creation: lizard sandbox create --every ... --command ..."),
+      .description("Wake a sandbox on a timer, once at a time or on a webhook, run a prompt or command in it, and put it back to sleep"),
     true,
   )
     .option("--disabled", "Create it switched off")
@@ -181,27 +195,35 @@ Each run: a paused sandbox is woken (about a second), the prompt or command runs
 sandbox goes back to sleep (files only: processes end). A sandbox that was already running is
 left running. You pay only while it is awake. Files in /workspace carry over between runs.
 
-A run that is still going when the next one is due makes that one skip. Five failed runs in
-a row switch the schedule off.
+A timed run that is still going when the next one is due makes that one skip. Five failed runs
+in a row switch the schedule off.
 
-A schedule is set when a sandbox is created: \`lizard sandbox create --every 10m --command "..."\`
-does both, and the sandbox sleeps between runs. This command works on a sandbox created in the
-last 15 minutes, and does not change its lifetime: create it with --on-timeout pause, or it is
-deleted, schedule included, when its lifetime ends. An older sandbox takes no new schedule (SCHEDULE_ONLY_AT_CREATE), though its schedules can still be changed (schedule-set),
-run (schedule-run) and deleted (unschedule).
+--at and --in run once; the schedule is then off. Give it a new --at with schedule-set to use
+it again.
+
+--webhook prints an address. Each POST to it starts a run; whoever has the address can do that,
+so keep it secret (schedule-set --new-webhook-url replaces it). What was sent is in the file
+$LIZARD_EVENTS, a JSON array with one item per event, and at the end of a prompt. Events that arrive during a
+run wait, and the next run gets all of them.
+
+This does not change the sandbox's lifetime: one that is deleted at the end of it takes its
+schedules along. Create it with --on-timeout pause, or make both at once with
+\`lizard sandbox create --every 10m --command "..."\`.
 
 Examples:
   lizard sandbox schedule sb_abc123 --every 5m --prompt "Continue the research in /workspace/research; append findings to notes.md"
-  lizard sandbox schedule sb_abc123 --every 10m --command "python3 /workspace/job.py"
-  lizard sandbox schedule sb_abc123 --cron "0 9 * * mon-fri" --tz Europe/Berlin --command "./report.sh"`)
+  lizard sandbox schedule sb_abc123 --cron "0 9 * * mon-fri" --tz Europe/Berlin --command "./report.sh"
+  lizard sandbox schedule sb_abc123 --at 14:30 --tz Europe/Berlin --agent claude --prompt "Go on with the task in TODO.md"
+  lizard sandbox schedule sb_abc123 --webhook --command 'python3 /workspace/on_event.py "$LIZARD_EVENTS"'`)
     .action(async (id: string, opts) => {
-      if (!opts.every && !opts.cron && !opts.dailyAt) fail("Say when: --every 5m, --daily-at 09:00, or --cron \"*/5 * * * *\"", 2, "USAGE");
+      if (!timings(opts).length) fail(`Say when: ${WHEN}`, 2, "USAGE");
       if (!opts.prompt && !opts.promptFile && !opts.command) fail("Say what to run: --prompt \"...\" or --command \"...\"", 2, "USAGE");
       const body = taskBody(opts);
       if (opts.disabled) body.enabled = false;
       const s = await api.post<Schedule>(`/api/sandboxes/${id}/schedules`, body);
       if (isJSONMode()) return printJSON(s);
-      success(`Scheduled ${chalk.bold(s.id)}: ${when(s)}${s.nextRunAt ? `, first run ${inFuture(s.nextRunAt)}` : ""}`);
+      success(`Scheduled ${chalk.bold(s.id)}: ${when(s)}${s.nextRunAt ? `, ${s.at ? "" : "first run "}${inFuture(s.nextRunAt)}` : ""}`);
+      if (s.webhookUrl) console.log(s.webhookUrl);
       info(chalk.dim(`  lizard sandbox schedule-run ${s.id}    run it now`));
       info(chalk.dim(`  lizard sandbox schedule-runs ${s.id}   see how runs went`));
     });
@@ -214,10 +236,10 @@ Examples:
         ? await api.get<{ schedules: Schedule[] }>(`/api/sandboxes/${id}/schedules`)
         : await api.get<{ schedules: Schedule[] }>(`/api/sandbox-schedules`);
       if (isJSONMode()) return printJSON(schedules);
-      if (!schedules.length) return info("No schedules. One is set when a sandbox is created: lizard sandbox create --every 10m --command \"...\"");
+      if (!schedules.length) return info("No schedules. Set one: lizard sandbox schedule <id> --every 10m --command \"...\"");
       table(["id", "sandbox", "when", "runs", "next", "last"], schedules.map((s) => [
         s.id, s.sandboxId, when(s), what(s),
-        !s.enabled ? chalk.dim("off") : s.running ? chalk.yellow("running") : s.nextRunAt ? inFuture(s.nextRunAt) : "-",
+        s.running ? chalk.yellow("running") : !s.enabled ? chalk.dim("off") : s.nextRunAt ? inFuture(s.nextRunAt) : "-",
         s.lastRunAt ? `${runStatus(s.lastStatus)} ${chalk.dim(timeAgo(s.lastRunAt))}` : chalk.dim("-"),
       ]));
     });
@@ -241,10 +263,12 @@ Examples:
   )
     .option("--on", "Switch it on")
     .option("--off", "Switch it off")
+    .option("--new-webhook-url", "Replace the address of a --webhook schedule; the old one stops")
     .action(async (sid: string, opts) => {
       const body = taskBody(opts);
       if (opts.on) body.enabled = true;
       if (opts.off) body.enabled = false;
+      if (opts.newWebhookUrl) body.newWebhookUrl = true;
       if (!Object.keys(body).length) fail("Nothing to change: give an option, e.g. --every 10m or --off", 2, "USAGE");
       const s = await api.patch<Schedule>(`/api/sandbox-schedules/${sid}`, body);
       if (isJSONMode()) return printJSON(s);
@@ -287,7 +311,7 @@ Examples:
         const projectId = await resolveProjectId(opts.project);
         const { runs: rows } = await api.get<{ runs: Run[] }>(`/api/sandbox-schedules/runs?projectId=${encodeURIComponent(projectId)}&limit=${limit}`);
         if (isJSONMode()) return printJSON(rows);
-        if (!rows.length) return info("No runs yet. A schedule is set when a sandbox is created: lizard sandbox create --every 10m --command \"...\"");
+        if (!rows.length) return info("No runs yet. Set a schedule: lizard sandbox schedule <id> --every 10m --command \"...\"");
         if (opts.output) return printRun(rows[0], true);
         const worked = rows.reduce((n, r) => n + (r.durationMs ?? 0), 0);
         table(["started", "sandbox", "ran", "status", "worked", "schedule"], rows.map((run) => [

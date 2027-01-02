@@ -12,6 +12,8 @@ import { success, info, isJSONMode, printJSON, table, timeAgo } from "../lib/for
 //   lizard agents login codex        connect your ChatGPT (device code) for this project
 //   lizard agents status             what is connected
 //   lizard agents logout codex
+//   lizard agents login chatgpt --new           one more account; a run that is out of usage goes on with the next
+//   lizard agents use codex --account work      which one runs first
 //   lizard sandbox prompt <id> "…"   run Codex in a sandbox and stream what it does
 //   lizard sandbox conversations <id>
 //   lizard sandbox interrupt <id>
@@ -46,8 +48,17 @@ interface AgentEvent {
   text?: string; tool?: string; input?: string | null; output?: string | null; exitCode?: number | null;
   error?: string; detail?: string; model?: string | null; usage?: { input_tokens?: number; output_tokens?: number; cost_usd?: number } | null;
 }
+/** One of several accounts of a subscription. */
+interface Account {
+  id: string; account: string | null; name: string | null; plan: string | null; status: string;
+  connectedAt: number | null; connectedBy: string | null; inUse: boolean; limitedUntil: number | null; // ms
+}
+interface Credential {
+  kind: string; label: string; type: string; hint: string | null; connected: boolean; status: string | null; account: string | null; plan: string | null;
+  accounts?: Account[];
+}
 interface Pool {
-  credentials: { kind: string; label: string; type: string; hint: string | null; connected: boolean; status: string | null; account: string | null; plan: string | null }[];
+  credentials: Credential[];
   harnesses: { harness: string; label: string; mode: string; accepts: string[]; available: boolean; authKind: string | null; activeCredentials: string[]; ready: boolean; defaultModel: string | null; defaultEffort: string | null }[];
 }
 
@@ -59,17 +70,41 @@ function checkConversationId(c: string) {
   if (!/^conv_[a-f0-9]{16}$/.test(c)) throw new Error(`Invalid conversation id '${c}': expected conv_ and 16 hex characters (see \`lizard sandbox conversations <id>\`).`);
 }
 
+const nameOf = (a: Account) => a.name ?? a.account ?? a.id;
+function accountStatus(a: Account): string {
+  if (a.status !== "connected") return chalk.yellow("sign in again");
+  if (a.limitedUntil && a.limitedUntil > Date.now()) return chalk.yellow(`no usage until ${new Date(a.limitedUntil).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" })}`);
+  return a.inUse ? chalk.green("in use") : chalk.dim("next in turn");
+}
+
+/** The account someone names by its ID, its address or the name they gave it, among these credentials. */
+async function findAccount(base: string, query: string, kinds: (pool: Pool) => string[]): Promise<{ kind: string; account: Account }> {
+  const pool = await api.get<Pool>(base), q = query.trim().toLowerCase(), among = kinds(pool);
+  const all = pool.credentials.filter((c) => among.includes(c.kind)).flatMap((c) => (c.accounts ?? []).map((account) => ({ kind: c.kind, account })));
+  const byId = all.filter((x) => x.account.id === query);
+  const found = byId.length ? byId : all.filter(({ account: a }) => [a.name, a.account].some((n) => n?.toLowerCase() === q));
+  if (found.length === 1) return found[0];
+  const list = (found.length ? found : all).map((x) => `${nameOf(x.account)} (${x.account.id})`).join(", ");
+  throw new Error(found.length ? `More than one account is called '${query}'. Use its ID: ${list}.`
+    : all.length ? `No account '${query}'. Connected: ${list}.` : `No account '${query}': none is connected here.`);
+}
+
 const agentsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/agents`;
+// `lizard agents` and its subcommands both take -p, and commander hands it to `agents` even when
+// it comes after the subcommand's name: a subcommand's own opts never have it.
+const projectOption = (cmd: Command): string | undefined => cmd.optsWithGlobals().project;
 
 async function showPool(project?: string) {
   const r = await api.get<Pool>(agentsPath(await resolveProjectId(project)));
   if (isJSONMode()) return printJSON(r);
   const label = (k: string) => r.credentials.find((c) => c.kind === k)?.label ?? k;
   info(chalk.bold("Credentials") + chalk.dim("  — connect once, every agent that accepts it can use it"));
-  table(["Credential", "Status", "Account"], r.credentials.map((c) => [
+  table(["Credential", "Status", "Account"], r.credentials.flatMap((c) => (c.accounts?.length ?? 0) > 1 ? c.accounts!.map((a, i) => [
+    i ? "" : c.label, accountStatus(a), [a.name, a.account, a.plan, chalk.dim(a.id)].filter(Boolean).join(" · "),
+  ]) : [[
     c.label, c.connected ? chalk.green("connected") : c.status === "reauth_required" ? chalk.yellow("sign in again") : chalk.dim("—"),
     c.connected ? [c.account, c.plan].filter(Boolean).join(" · ") || "" : "",
-  ]));
+  ]]));
   info("");
   info(chalk.bold("Agents"));
   table(["Agent", "Uses", "Accepts", "Default model"], r.harnesses.map((h) => [
@@ -78,6 +113,13 @@ async function showPool(project?: string) {
     chalk.dim(`${h.mode === "one" ? "one of" : "any of"}: ${h.accepts.map(label).join(", ")}`),
     [h.defaultModel, h.defaultEffort].filter(Boolean).join(" · ") || chalk.dim("agent default"),
   ]));
+}
+
+/** What a sign-in says about the account it is for: one more, one already connected, or (nothing) the one in use. */
+async function accountBody(base: string, kind: string, opts: { new?: boolean; account?: string }): Promise<{ account?: string }> {
+  if (opts.new && opts.account) throw new Error("Give one of --new and --account.");
+  if (opts.new) return { account: "new" };
+  return opts.account ? { account: (await findAccount(base, opts.account, () => [kind])).account.id } : {};
 }
 
 export function registerAgents(program: Command) {
@@ -89,21 +131,23 @@ export function registerAgents(program: Command) {
   ag.command("status")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .description("Show connected credentials and which agents can run")
-    .action(async (opts) => showPool(opts.project));
+    .action(async (_opts, cmd: Command) => showPool(projectOption(cmd)));
 
   ag.command("login")
     .argument("[credential]", "Subscription to sign in to (chatgpt or grok)", "chatgpt")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
+    .option("--new", "Add one more account next to those connected, instead of replacing the one in use")
+    .option("--account <account>", "Sign this account in again (its address, name or ID)")
     .option("--open", "Open the sign-in page in your browser")
     .description("Sign in to your ChatGPT (used by Codex) or Grok subscription with a device code")
-    .action(async (name: string, opts) => {
+    .action(async (name: string, opts, cmd: Command) => {
       const kind = kindOf(name);
       if (kind === "claude") throw new Error("Claude subscriptions are added with a token: run `claude setup-token`, then `lizard agents add claude`.");
       const login = DEVICE_LOGINS[kind];
       if (!login) throw new Error(`'${name}' is added with \`lizard agents add ${name}\`.`);
-      const base = agentsPath(await resolveProjectId(opts.project));
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
       const start = await api.post<{ loginId: string; verificationUrl: string; userCode: string; interval: number; expiresAt: number }>(
-        `${base}/credentials/${kind}/login`, {},
+        `${base}/credentials/${kind}/login`, await accountBody(base, kind, opts),
       );
       if (isJSONMode()) printJSON(start);
       else {
@@ -133,11 +177,15 @@ export function registerAgents(program: Command) {
     .argument("<credential>", "claude | anthropic | openai | openrouter | llmgateway | deepseek | moonshot | xai")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .option("--key <value>", "The key or token (otherwise read from stdin, or asked for)")
+    .option("--new", "For claude: add one more account next to those connected, instead of replacing the one in use")
+    .option("--account <account>", "For claude: a new token for this account (its address, name or ID)")
     .description("Add an API key, or a Claude subscription token from `claude setup-token`")
-    .action(async (name: string, opts) => {
+    .action(async (name: string, opts, cmd: Command) => {
       const kind = kindOf(name);
       if (DEVICE_LOGINS[kind]) throw new Error(`${DEVICE_LOGINS[kind].name} is added by signing in: \`lizard agents login ${kind}\`.${kind === "grok" ? " For an xAI API key: `lizard agents add xai`." : ""}`);
-      const base = agentsPath(await resolveProjectId(opts.project));
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
+      if ((opts.new || opts.account) && kind !== "claude") throw new Error("--new and --account are for subscriptions: an API key is one of a kind.");
+      const account = await accountBody(base, kind, opts);
       let key: string | undefined = opts.key;
       if (!key && !process.stdin.isTTY) key = (await new Promise<string>((res) => { let d = ""; process.stdin.on("data", (c) => (d += c)); process.stdin.on("end", () => res(d)); })).trim();
       if (!key) {
@@ -146,7 +194,7 @@ export function registerAgents(program: Command) {
         if (p.isCancel(v)) return;
         key = String(v).trim();
       }
-      const r = await api.put<{ kind: string; account: string }>(`${base}/credentials/${kind}`, { apiKey: key });
+      const r = await api.put<{ kind: string; account: string }>(`${base}/credentials/${kind}`, { apiKey: key, ...account });
       if (isJSONMode()) printJSON(r); else success(`Added ${name} (${r.account}).`);
     });
 
@@ -154,27 +202,69 @@ export function registerAgents(program: Command) {
     .alias("logout")
     .argument("<credential>", "chatgpt | claude | grok | anthropic | openai | openrouter | llmgateway | deepseek | moonshot | xai")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
+    .option("--account <account>", "Only this account of the subscription (its address, name or ID)")
+    .option("--all", "Every account of the subscription")
     .description("Remove a credential from this project")
-    .action(async (name: string, opts) => {
-      const kind = kindOf(name);
-      await api.delete(`${agentsPath(await resolveProjectId(opts.project))}/credentials/${kind}`);
+    .action(async (name: string, opts, cmd: Command) => {
+      const kind = kindOf(name), base = agentsPath(await resolveProjectId(projectOption(cmd)));
+      if (opts.account) {
+        const { account } = await findAccount(base, opts.account, () => [kind]);
+        await api.delete(`${base}/credentials/${kind}/accounts/${account.id}`);
+        if (isJSONMode()) return printJSON({ kind, account: account.id, disconnected: true });
+        return success(`Removed ${nameOf(account)}.`);
+      }
+      if (!opts.all) {
+        const accounts = (await api.get<Pool>(base)).credentials.find((c) => c.kind === kind)?.accounts ?? [];
+        if (accounts.length > 1) throw new Error(`${name} has ${accounts.length} accounts: ${accounts.map(nameOf).join(", ")}. Name one with --account, or remove them with --all.`);
+      }
+      await api.delete(`${base}/credentials/${kind}`);
       if (isJSONMode()) printJSON({ kind, disconnected: true }); else success(`Removed ${name}.`);
+    });
+
+  ag.command("rename")
+    .argument("<account>", "An account of a subscription: its address, name or ID")
+    .argument("<name>", "What to call it, e.g. work (\"\" to clear)")
+    .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
+    .description("Name an account of a subscription")
+    .action(async (query: string, name: string, opts, cmd: Command) => {
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
+      const { kind, account } = await findAccount(base, query, (pool) => pool.credentials.map((c) => c.kind));
+      const r = await api.patch(`${base}/credentials/${kind}/accounts/${account.id}`, { name: name.trim() || null });
+      if (isJSONMode()) printJSON(r); else success(name.trim() ? `${account.account ?? account.id} is now called ${name.trim()}.` : `${account.account ?? account.id} has no name now.`);
     });
 
   ag.command("use")
     .argument("<agent>", "codex | claude | grok | pi | opencode | prime | kimi")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .option("--credential <name>", "For Codex, Claude Code and Grok: which credential to use")
+    .option("--account <account>", "Which account of its subscription runs first (address, name or ID); every agent that uses the subscription follows")
     .option("-m, --model <model>", "Default model (\"none\" to clear)")
     .option("--effort <level>", "Default reasoning effort (\"none\" to clear)")
-    .description("Set an agent's credential and default model/effort")
-    .action(async (agent: string, opts) => {
+    .description("Set an agent's credential, account and default model/effort")
+    .addHelpText("after", `
+With several accounts of a subscription (\`lizard agents login chatgpt --new\`), a run starts on the
+first one that has usage left. When that runs out, the run goes on with the next one.
+
+Examples:
+  lizard agents use codex --credential chatgpt --model gpt-5.3-codex
+  lizard agents use claude --account work@example.com`)
+    .action(async (agent: string, opts, cmd: Command) => {
       const body: Record<string, string | null> = {};
       if (opts.credential) body.authKind = kindOf(opts.credential);
       if (opts.model) body.defaultModel = opts.model === "none" ? null : opts.model;
       if (opts.effort) body.defaultEffort = opts.effort === "none" ? null : opts.effort;
-      if (!Object.keys(body).length) throw new Error("Nothing to set: pass --credential, --model or --effort.");
-      const r = await api.put(`${agentsPath(await resolveProjectId(opts.project))}/harnesses/${agent}`, body);
+      if (!Object.keys(body).length && !opts.account) throw new Error("Nothing to set: pass --credential, --account, --model or --effort.");
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
+      let r: unknown;
+      if (opts.account) {
+        const { kind, account } = await findAccount(base, opts.account, (pool) => {
+          const harness = pool.harnesses.find((h) => h.harness === agent);
+          if (!harness) throw new Error(`Unknown agent '${agent}'.`);
+          return harness.accepts;
+        });
+        r = await api.post(`${base}/credentials/${kind}/accounts/${account.id}/use`, {});
+      }
+      if (Object.keys(body).length) r = await api.put(`${base}/harnesses/${agent}`, body);
       if (isJSONMode()) printJSON(r); else success(`Updated ${agent}.`);
     });
 }

@@ -89,6 +89,7 @@ lizard sandbox ssh <id>            # interactive shell in any running sandbox (n
 lizard browser launch --country us # Lizard Browsers: cloud Chrome for Playwright and Puppeteer (`browser show|cdp|open|proxy|downloads|upload|stop <id>`, `browser profiles`)
 lizard agents                      # coding agents: connected credentials and which agents can run
 lizard agents login chatgpt        # ChatGPT subscription (device code), or `login grok`; `agents add anthropic|openai|openrouter|xai|claude …` for keys/tokens
+lizard agents login chatgpt --new  # one more account: a run that is out of usage goes on with the next one
 lizard sandbox prompt <id> "…"     # run Codex / Claude Code / Grok / pi / OpenCode / Prime in the sandbox, streaming (--agent)
 lizard volume     # Persistent Volumes for Sandboxes (create / list / resize / rm)
 lizard skills     # agent guides, version-matched to the CLI
