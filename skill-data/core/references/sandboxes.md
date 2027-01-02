@@ -131,7 +131,7 @@ exit code.
 Run a coding agent in a sandbox made from the `claude` or `codex` template (`-t claude`, `-t codex`) on the user's own credentials. Grok, OpenCode, pi and Prime have no template: use `-t claude` and pass `--agent`; the first prompt installs the agent, so it takes longer. Give the sandbox a real lifetime (`--timeout 3600000`): at five minutes it is deleted with the agent mid-task. On the Pro trial 1 hour is the most a sandbox lives. A template without Node can't run agents.
 
 - `lizard agents` — your credentials in the linked project (or `-p <project>`) and which agents can run.
-  Connect them per project (here or in the dashboard: the project's Sandboxes › Agents); they sign in
+  Connect them per project (here or in the dashboard: the project's Environment › Agents); they sign in
   your sandboxes in that project only, for every agent that accepts them. A new project starts empty.
 - `lizard agents login chatgpt|grok` — ChatGPT or Grok subscription via device code.
   `lizard agents add claude` (token from `claude setup-token`), `add anthropic|openai|openrouter|llmgateway|deepseek|xai` for API keys.
@@ -169,7 +169,7 @@ lizard sandbox expose <id> 8080        # a published container port gets a URL l
   `restart: always` containers. Until then a published port answers nothing: run `docker ps` once.
 - Works as root and as the sandbox's normal users. Images and containers live on the sandbox's own
   disk and count against its size's disk.
-- `gh` is signed in when you choose an environment with GitHub access (see [Environments](#environments-what-a-new-sandbox-starts-with)).
+- `gh` is signed in when its environment has a GitHub token (see [Environments](#environments-what-a-new-sandbox-starts-with)).
 
 ## Schedules (wake, run, sleep)
 
@@ -237,24 +237,41 @@ Use `lizard sandbox create -e none` to skip it. It has three parts:
 - **Variables**: in every process of the sandbox. Stored encrypted; they survive pause and resume.
 - **Agent instructions**: a user-level `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex, Grok, OpenCode,
   pi, Prime), 32 KB each, written into the sandbox at create.
-- **GitHub access**: chosen repositories (the first 10) are cloned into `/workspace/<name>` and
-  `git` and `gh` are signed in for them, read or write. Set up in the dashboard only.
+- **GitHub token**: a personal access token the user makes on GitHub, where they choose its
+  repositories, permissions and end date. `git` and `gh` are signed in with it, and up to 10
+  repositories the user picks are cloned into `/workspace/<name>`. Save, replace or remove it in the
+  dashboard only (Environment, GitHub tab): ask the user to do it, never ask them for the token.
+  A project that set up GitHub App access before keeps it for environments without a token.
 
 A project can also hold **named environments**. A sandbox or browser started with `-e <name>`:
 
 - gets that environment's variables INSTEAD of the default ones, never both;
 - gets its own `CLAUDE.md` or `AGENTS.md` where it has one, else the project's;
-- gets the project's GitHub access unless the environment has it off. The repositories are chosen
-  once, for the project.
+- gets its own GitHub token where it has one. It never gets the token of the default environment;
+  without its own it gets the project's GitHub App access, if the project has it.
+
+`-e` gives the whole environment or, with `none`, nothing: no flag takes out one part.
 
 Agent logins (`lizard agents`) are separate: they are the project's, whatever the environment.
 `--agents claude,codex` on `sandbox create` or `browser launch` gives the new machine only those
-agents' logins, `--agents none` gives none; without it, every connected agent is signed in. It is
+agents' logins, `--agents none` gives none; without it, the machine gets the login of every connected
+agent. `lizard sandbox prompt` signs all of them in. In a shell, Claude Code and agents on API keys are
+signed in; if Codex or Grok asks for a login there, run it with `sandbox prompt`. The choice is
 fixed at create, forks keep it, and prompts or schedules for another agent are refused
 (`AGENT_NOT_CHOSEN`).
 
+**When to offer one.** If you set the same variables, instructions or GitHub access in a second sandbox,
+or the user says they keep doing so, offer to save them as an environment, then start the next ones with
+`-e <name>`:
+
+- Ask before you save: everyone in the project can use it. Use a named environment; changing the default
+  one changes every new sandbox and browser of the project.
+- Load secrets from a file with `--from-file`, so the values stay out of the chat and the command line.
+- An environment holds no packages or files. For installed tools, save a snapshot and
+  use both: `lizard sandbox create --snapshot <id> -e <name>`.
+
 ```bash
-lizard sandbox environments                       # the project's environments, instructions, GitHub access
+lizard sandbox environments                       # the project's environments, and whose GitHub token each has
 lizard sandbox environment-show [name] [--values] # variable names; --values adds the values
 lizard sandbox environment-set API_URL=https://api.example.com TOKEN=...      # the default environment
 lizard sandbox environment-create staging --copy-from default
@@ -266,7 +283,6 @@ lizard sandbox environment-rm preview
 lizard sandbox environment-instructions --claude-md ./CLAUDE.md --agents-md ./AGENTS.md
 lizard sandbox environment-instructions --print claude-md | --clear-agents-md
 lizard sandbox environment-instructions -e staging --claude-md ./CLAUDE.staging.md   # its own file; --clear-claude-md goes back to the project's
-lizard sandbox environment-github off -e staging  # new sandboxes and browsers with it get no GitHub access
 lizard sandbox create -e none                     # start with none of it
 lizard sandbox create -e staging                  # start with the staging environment
 lizard sandbox create -e staging --agents claude  # staging, with only Claude Code signed in
@@ -281,10 +297,11 @@ lizard sandbox create --repo owner/name           # one repository of your own, 
 - Every command takes `-p <project>`; without it, the linked project, else the default project.
 - Up to 200 variables per environment (names: letters, digits and `_`; values up to 32 KB) and 20
   named environments per project (names: letters, digits, spaces and `. _ -`, at most 40 characters).
+- A replaced GitHub token reaches running sandboxes within a minute; a removed one leaves them as fast.
 - Never print values to the user or into a log: `environment-show` lists names only unless `--values`.
 - `create --repo owner/name` (add `--repo-workflows` to let it change `.github/workflows`) gives the
   sandbox write access to that one repository, cloned into `/workspace/<name>`, in place of the
-  project's GitHub access. It needs your own GitHub sign-in and a key with no scopes.
+  environment's GitHub token. It needs your own GitHub sign-in and a key with no scopes.
 - Code in the machine can read all of it: the variables, the GitHub token and the agents' logins.
   Pass `-e none --agents none` for code you do not trust.
 
