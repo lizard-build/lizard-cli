@@ -80,6 +80,10 @@ async function showPool(project?: string) {
   ]));
 }
 
+// `lizard agents` and its subcommands both take -p, and commander hands it to `agents` even when
+// it comes after the subcommand's name: a subcommand's own opts never have it.
+const projectOption = (cmd: Command): string | undefined => cmd.optsWithGlobals().project;
+
 export function registerAgents(program: Command) {
   const ag = program.command("agents")
     .description("Coding agents in sandboxes: your credentials in this project (ChatGPT, Claude, Grok, API keys) and per-agent defaults")
@@ -89,19 +93,19 @@ export function registerAgents(program: Command) {
   ag.command("status")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .description("Show connected credentials and which agents can run")
-    .action(async (opts) => showPool(opts.project));
+    .action(async (_opts, cmd: Command) => showPool(projectOption(cmd)));
 
   ag.command("login")
     .argument("[credential]", "Subscription to sign in to (chatgpt or grok)", "chatgpt")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .option("--open", "Open the sign-in page in your browser")
     .description("Sign in to your ChatGPT (used by Codex) or Grok subscription with a device code")
-    .action(async (name: string, opts) => {
+    .action(async (name: string, opts, cmd: Command) => {
       const kind = kindOf(name);
       if (kind === "claude") throw new Error("Claude subscriptions are added with a token: run `claude setup-token`, then `lizard agents add claude`.");
       const login = DEVICE_LOGINS[kind];
       if (!login) throw new Error(`'${name}' is added with \`lizard agents add ${name}\`.`);
-      const base = agentsPath(await resolveProjectId(opts.project));
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
       const start = await api.post<{ loginId: string; verificationUrl: string; userCode: string; interval: number; expiresAt: number }>(
         `${base}/credentials/${kind}/login`, {},
       );
@@ -134,10 +138,10 @@ export function registerAgents(program: Command) {
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .option("--key <value>", "The key or token (otherwise read from stdin, or asked for)")
     .description("Add an API key, or a Claude subscription token from `claude setup-token`")
-    .action(async (name: string, opts) => {
+    .action(async (name: string, opts, cmd: Command) => {
       const kind = kindOf(name);
       if (DEVICE_LOGINS[kind]) throw new Error(`${DEVICE_LOGINS[kind].name} is added by signing in: \`lizard agents login ${kind}\`.${kind === "grok" ? " For an xAI API key: `lizard agents add xai`." : ""}`);
-      const base = agentsPath(await resolveProjectId(opts.project));
+      const base = agentsPath(await resolveProjectId(projectOption(cmd)));
       let key: string | undefined = opts.key;
       if (!key && !process.stdin.isTTY) key = (await new Promise<string>((res) => { let d = ""; process.stdin.on("data", (c) => (d += c)); process.stdin.on("end", () => res(d)); })).trim();
       if (!key) {
@@ -155,9 +159,9 @@ export function registerAgents(program: Command) {
     .argument("<credential>", "chatgpt | claude | grok | anthropic | openai | openrouter | llmgateway | deepseek | moonshot | xai")
     .option("-p, --project <id>", "Project (name, slug or ID). Defaults to the linked project")
     .description("Remove a credential from this project")
-    .action(async (name: string, opts) => {
+    .action(async (name: string, _opts, cmd: Command) => {
       const kind = kindOf(name);
-      await api.delete(`${agentsPath(await resolveProjectId(opts.project))}/credentials/${kind}`);
+      await api.delete(`${agentsPath(await resolveProjectId(projectOption(cmd)))}/credentials/${kind}`);
       if (isJSONMode()) printJSON({ kind, disconnected: true }); else success(`Removed ${name}.`);
     });
 
@@ -168,13 +172,13 @@ export function registerAgents(program: Command) {
     .option("-m, --model <model>", "Default model (\"none\" to clear)")
     .option("--effort <level>", "Default reasoning effort (\"none\" to clear)")
     .description("Set an agent's credential and default model/effort")
-    .action(async (agent: string, opts) => {
+    .action(async (agent: string, opts, cmd: Command) => {
       const body: Record<string, string | null> = {};
       if (opts.credential) body.authKind = kindOf(opts.credential);
       if (opts.model) body.defaultModel = opts.model === "none" ? null : opts.model;
       if (opts.effort) body.defaultEffort = opts.effort === "none" ? null : opts.effort;
       if (!Object.keys(body).length) throw new Error("Nothing to set: pass --credential, --model or --effort.");
-      const r = await api.put(`${agentsPath(await resolveProjectId(opts.project))}/harnesses/${agent}`, body);
+      const r = await api.put(`${agentsPath(await resolveProjectId(projectOption(cmd)))}/harnesses/${agent}`, body);
       if (isJSONMode()) printJSON(r); else success(`Updated ${agent}.`);
     });
 }

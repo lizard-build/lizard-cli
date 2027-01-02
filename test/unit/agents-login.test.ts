@@ -5,7 +5,7 @@ import { api } from "../../src/lib/api.js";
 import { info, success } from "../../src/lib/format.js";
 
 vi.mock("../../src/lib/api.js", () => ({ api: { post: vi.fn(), get: vi.fn(), put: vi.fn(), delete: vi.fn() }, APIError: class extends Error {} }));
-vi.mock("../../src/lib/config.js", () => ({ resolveProjectId: async () => "p1" }));
+vi.mock("../../src/lib/config.js", () => ({ resolveProjectId: async (p?: string) => p ?? "p1" }));
 vi.mock("../../src/lib/spinner.js", () => ({ default: () => ({ start() { return this; }, stop() {} }) }));
 vi.mock("../../src/lib/format.js", () => ({
   isJSONMode: () => false, printJSON: vi.fn(), success: vi.fn(), info: vi.fn(), table: vi.fn(), timeAgo: vi.fn(),
@@ -49,5 +49,33 @@ describe("agents login", () => {
     vi.mocked(api.put).mockResolvedValue({ kind: "xai_key", account: "xai-…1234" });
     await agents("add", "xai", "--key", "xai-secret");
     expect(api.put).toHaveBeenCalledWith("/api/projects/p1/agents/credentials/xai_key", { apiKey: "xai-secret" });
+  });
+});
+
+describe("agents -p", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useRealTimers();
+    vi.mocked(api.get).mockResolvedValue({ credentials: [], harnesses: [] });
+    vi.mocked(api.put).mockResolvedValue({ kind: "xai_key", account: "x" });
+  });
+
+  it.each([
+    [["status"], () => vi.mocked(api.get), "/api/projects/p2/agents"],
+    [["add", "xai", "--key", "k"], () => vi.mocked(api.put), "/api/projects/p2/agents/credentials/xai_key"],
+    [["remove", "xai"], () => vi.mocked(api.delete), "/api/projects/p2/agents/credentials/xai_key"],
+    [["use", "grok", "-m", "grok-4.7"], () => vi.mocked(api.put), "/api/projects/p2/agents/harnesses/grok"],
+  ] as const)("%j acts on the project named after it or before it", async (args, call, path) => {
+    await agents(...args, "-p", "p2");
+    expect(call().mock.calls[0][0]).toBe(path);
+    vi.clearAllMocks();
+    await agents("-p", "p2", ...args);
+    expect(call().mock.calls[0][0]).toBe(path);
+  });
+
+  it("login acts on the project named", async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error("stop here"));
+    await expect(agents("login", "grok", "-p", "p2")).rejects.toThrow("stop here");
+    expect(api.post).toHaveBeenCalledWith("/api/projects/p2/agents/credentials/grok/login", {});
   });
 });
